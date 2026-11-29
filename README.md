@@ -112,3 +112,7 @@ Pre-split UI edits were preserved. The original local working folder remains a b
 ## License
 
 GNU GPL v3. See [LICENSE](LICENSE).
+
+New-account email verification uses Resend on the backend. The desktop prompts for a
+six-digit code and supports resending and resuming verification after login. See
+[the authentication API](api/authentication.md) for expiry, limits, and rollout.

@@ -481,34 +481,49 @@ void Infrastructure::Http::ApiClient::get_business_list() {
 }
 
 void Infrastructure::Http::ApiClient::do_signup(const QJsonDocument& details) {
-    Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.do_signup");
-    if (offline_) {
-        emit signup_failed("Exit offline mode to create an account.");
-        return;
-    }
-    QUrl url = baseUrl_;
-    url.setPath("/auth/signup");
+    if (offline_) { emit signup_failed("Exit offline mode to create an account."); return; }
+    auto url = baseUrl_; url.setPath("/auth/signup");
     auto request = make_request(url);
+    request.setTransferTimeout(30000);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    qCDebug(Infrastructure::Logging::http) << "[ApiClient::do_signup] Sending signup request to";
+    const auto generation = session_generation_;
+    const auto email = details.object().value("email").toString().trimmed().toLower();
     auto* reply = networkManager_->post(request, details.toJson(QJsonDocument::Compact));
     Infrastructure::Logging::traceReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        Infrastructure::Logging::RequestContext context(reply->request().rawHeader("X-Request-ID"));
-        const auto response_body = reply->readAll();
-        qCDebug(Infrastructure::Logging::http) << "[ApiClient::do_signup] Signup response received";
-        if (reply->error() == QNetworkReply::NoError) {
-            qCDebug(Infrastructure::Logging::http) << "[ApiClient::do_signup] Signup succeeded";
-            emit signup_succeeded();
-        } else {
-            QJsonParseError parse_error{};
-            const auto response = QJsonDocument::fromJson(response_body, &parse_error);
-            const auto message =
-                parse_error.error == QJsonParseError::NoError ? response.object().value("error").toString() : QString{};
-            qCWarning(Infrastructure::Logging::http) << "[ApiClient::do_signup] Signup failed";
-            emit signup_failed(message.isEmpty() ? reply->errorString() : message);
-        }
+    connect(reply, &QNetworkReply::finished, this, [this, reply, email, generation]() {
         reply->deleteLater();
+        if (generation != session_generation_) return;
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (response.value("verificationRequired").toBool()) emit verification_required(email);
+        if (reply->error() == QNetworkReply::NoError && response.value("ok").toBool()) {
+            if (response.value("verificationRequired").toBool()) emit verification_code_sent();
+            else emit signup_succeeded(); // Compatibility with an older backend.
+        } else emit signup_failed(response.value("error").toString("Could not create your account. Please try again."));
+    });
+}
+
+void ApiClient::verify_email(const QString& email, const QString& code) {
+    verification_request("/auth/verify-email", {{"email", email}, {"code", code}}, false);
+}
+void ApiClient::resend_verification(const QString& email) {
+    verification_request("/auth/resend-verification", {{"email", email}}, true);
+}
+void ApiClient::verification_request(const QString& path, const QJsonObject& payload, bool resend) {
+    if (offline_) { emit verification_failed("Exit offline mode to verify your email."); return; }
+    auto url = baseUrl_; url.setPath(path);
+    auto request = make_request(url);
+    request.setTransferTimeout(30000);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    const auto generation = session_generation_;
+    auto* reply = networkManager_->post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    Infrastructure::Logging::traceReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, resend]() {
+        reply->deleteLater();
+        if (generation != session_generation_) return;
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() == QNetworkReply::NoError && response.value("ok").toBool()) {
+            if (resend) emit verification_code_sent(); else emit verification_succeeded();
+        } else emit verification_failed(response.value("error").toString("Could not verify your email. Please try again."));
     });
 }
 
@@ -879,8 +894,10 @@ void Infrastructure::Http::ApiClient::do_login(const QString& email, const QStri
     json["remember"] = remember;
     auto* reply = networkManager_->post(request, QJsonDocument(json).toJson());
     Infrastructure::Logging::traceReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, email, session]() {
         Infrastructure::Logging::RequestContext context(reply->request().rawHeader("X-Request-ID"));
+        reply->deleteLater();
+        if (session != session_generation_) return;
         loginInProgress_ = false;
         const auto response = QJsonDocument::fromJson(reply->readAll()).object();
         if (reply->error() == QNetworkReply::NoError) {
@@ -901,6 +918,10 @@ void Infrastructure::Http::ApiClient::do_login(const QString& email, const QStri
                 account_manager_->set_authenticated_user(std::move(user));
             emit login_succeeded();
         } else {
+            if (response.value("code").toString() == "email_verification_required") {
+                emit verification_required(email.trimmed().toLower());
+                return;
+            }
             auto message = response.value("error").toString();
             if (message.isEmpty()) {
                 message = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401
