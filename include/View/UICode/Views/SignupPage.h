@@ -29,6 +29,7 @@ class SignupPage : public QWidget {
   private:
     void create_page_layout();
     void submit_signup();
+    void reset_code_request();
     qint16 max_password_size = 30;
     qint16 max_email_size = 254;
     QLineEdit* first_name_input_;
@@ -37,6 +38,10 @@ class SignupPage : public QWidget {
     QLineEdit* password_input_;
     QLineEdit* confirm_password_input_;
     QLabel* status_label_;
+    QLabel* title_label_;
+    QLabel* subtitle_label_;
+    QLabel* eyebrow_label_;
+    QWidget* signup_actions_;
     QWidget* signup_form_;
     QWidget* verification_form_;
     QLineEdit* verification_email_;
@@ -46,5 +51,7 @@ class SignupPage : public QWidget {
     QPushButton* resend_button_;
     QTimer* resend_timer_;
     int resend_remaining_ = 0;
+    bool verification_pending_ = false;
+    QString code_requested_for_;
 };
 } // namespace App::Views

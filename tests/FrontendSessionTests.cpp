@@ -195,20 +195,68 @@ class FrontendSessionTests : public QObject {
 
     void signup_page_submits_codes_and_applies_resend_cooldown() {
         App::Views::SignupPage page;
+        page.resize(820, 700);
+        QFile stylesheet(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../forms/UI/Global.qss");
+        QVERIFY(stylesheet.open(QIODevice::ReadOnly));
+        page.setStyleSheet(QString::fromUtf8(stylesheet.readAll()));
+        page.show();
+        auto* existing = page.findChild<QPushButton*>("existing_verification_button");
+        auto* title = page.findChild<QLabel*>("titleLabel");
+        auto* back = page.findChild<QPushButton*>("login_button_");
+        QVERIFY(existing); QVERIFY(title); QVERIFY(back);
+        QVERIFY(existing->isVisible());
+        existing->click();
+        QVERIFY(!existing->isVisible());
+        QCOMPARE(title->text(), "Verify your email");
         page.show_verification("person@example.invalid");
         auto* code = page.findChild<QLineEdit*>("verification_code");
         auto* verify = page.findChild<QPushButton*>("verify_email_button");
         auto* resend = page.findChild<QPushButton*>("resend_code_button");
+        auto* email = page.findChild<QLineEdit*>("verification_email");
         QVERIFY(code); QVERIFY(verify); QVERIFY(resend);
+        QVERIFY(email);
+        QCOMPARE(resend->text(), "Send code");
+        QSignalSpy requested(&page, &App::Views::SignupPage::resend_requested);
+        resend->click();
+        QCOMPARE(requested.count(), 1);
+        QCOMPARE(requested.first().first().toString(), "person@example.invalid");
+        QCOMPARE(resend->text(), "Send code");
+        page.set_status("Could not send code");
+        QCOMPARE(resend->text(), "Send code");
+        QCoreApplication::processEvents();
+        QVERIFY(resend->mapTo(&page, QPoint{}).y() < code->mapTo(&page, QPoint{}).y());
+        QVERIFY(back->mapTo(&page, QPoint{}).y() > resend->mapTo(&page, QPoint{}).y());
+        int visible_titles = 0;
+        for (const auto* label : page.findChildren<QLabel*>())
+            if (label->isVisible() && label->property("role").toString() == "title") ++visible_titles;
+        QCOMPARE(visible_titles, 1);
+        if (const auto screenshot = qEnvironmentVariable("INVOICE_TEST_UI_CAPTURE"); !screenshot.isEmpty())
+            QVERIFY(page.grab().save(screenshot));
         QSignalSpy submitted(&page, &App::Views::SignupPage::verification_requested);
         code->setText("123"); verify->click(); QVERIFY(submitted.isEmpty());
         code->setText("012345"); verify->click(); QCOMPARE(submitted.count(), 1);
         QCOMPARE(submitted.first().at(0).toString(), "person@example.invalid");
         QCOMPARE(submitted.first().at(1).toString(), "012345");
         QVERIFY(!verify->isEnabled());
+        QVERIFY(!code->isEnabled());
         page.set_status("Invalid code"); QVERIFY(verify->isEnabled());
+        QVERIFY(code->isEnabled());
         page.code_sent(); QVERIFY(!resend->isEnabled());
+        QCOMPARE(resend->text(), "Resend code (60s)");
+        email->setFocus();
+        email->selectAll();
+        QTest::keyClicks(email, "other@example.invalid");
+        QCOMPARE(resend->text(), "Send code");
+        QVERIFY(resend->isEnabled());
+        QVERIFY(code->text().isEmpty());
+        QCOMPARE(requested.count(), 1); // Editing an address never sends an email.
+        page.code_sent(); // Also covers automatic delivery following signup.
+        QCOMPARE(resend->text(), "Resend code (60s)");
         page.reset_form(); QVERIFY(code->text().isEmpty());
+        QCOMPARE(resend->text(), "Send code");
+        QCOMPARE(title->text(), "Create your account");
+        QVERIFY(existing->isVisible());
+        QVERIFY(!verify->isVisible());
     }
 
     void large_business_list_loads_after_rejected_login() {
