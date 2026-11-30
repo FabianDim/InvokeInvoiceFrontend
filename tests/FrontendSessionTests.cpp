@@ -9,6 +9,7 @@
 #include <QTcpServer>
 #include <QTimer>
 #include <QtTest>
+#include "View/UICode/Views/SignupPage.h"
 
 using Application::Accounts::FrontendAccountSession;
 using Infrastructure::Http::ApiClient;
@@ -145,6 +146,119 @@ class FrontendSessionTests : public QObject {
     Q_OBJECT
 
   private slots:
+    void unverified_login_opens_verification_without_authenticating() {
+        SessionServer server;
+        QVERIFY(server.start());
+        server.login_status = StatusCode::Forbidden;
+        server.login_body = R"({"error":"Verify your email","code":"email_verification_required"})";
+        FrontendAccountSession account;
+        ApiClient api(server.url(), &account);
+        QSignalSpy required(&api, &ApiClient::verification_required);
+        QSignalSpy logged_in(&api, &ApiClient::login_succeeded);
+        api.do_login("Person@example.invalid", "Synthetic1!", false);
+        QTRY_COMPARE(required.count(), 1);
+        QCOMPARE(required.first().first().toString(), "person@example.invalid");
+        QVERIFY(logged_in.isEmpty());
+        QVERIFY(!account.is_logged_in());
+    }
+
+    void signup_and_code_requests_follow_verification_protocol() {
+        SessionServer server;
+        server.http.route("/auth/signup", QHttpServerRequest::Method::Post, []() {
+            return QHttpServerResponse(QJsonObject{{"ok", true}, {"verificationRequired", true}}, StatusCode::Created);
+        });
+        server.http.route("/auth/verify-email", QHttpServerRequest::Method::Post, [](const QHttpServerRequest& request) {
+            const auto code = QJsonDocument::fromJson(request.body()).object().value("code").toString();
+            return code == "012345" ? QHttpServerResponse(QJsonObject{{"ok", true}})
+                : QHttpServerResponse(QJsonObject{{"error", "Invalid code"}}, StatusCode::BadRequest);
+        });
+        server.http.route("/auth/resend-verification", QHttpServerRequest::Method::Post, []() {
+            return QHttpServerResponse(QJsonObject{{"ok", true}});
+        });
+        QVERIFY(server.start());
+        FrontendAccountSession account;
+        ApiClient api(server.url(), &account);
+        QSignalSpy required(&api, &ApiClient::verification_required);
+        QSignalSpy sent(&api, &ApiClient::verification_code_sent);
+        QSignalSpy verified(&api, &ApiClient::verification_succeeded);
+        QSignalSpy failed(&api, &ApiClient::verification_failed);
+        QSignalSpy legacy_signup(&api, &ApiClient::signup_succeeded);
+        api.do_signup(QJsonDocument(QJsonObject{{"email", "Person@example.invalid"}, {"password", "Synthetic1!"}}));
+        QTRY_COMPARE(required.count(), 1); QTRY_COMPARE(sent.count(), 1);
+        QVERIFY(legacy_signup.isEmpty()); QVERIFY(!account.is_logged_in());
+        api.verify_email("person@example.invalid", "999999"); QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(verified.isEmpty());
+        api.resend_verification("person@example.invalid"); QTRY_COMPARE(sent.count(), 2);
+        api.verify_email("person@example.invalid", "012345"); QTRY_COMPARE(verified.count(), 1);
+        QVERIFY(!account.is_logged_in());
+    }
+
+    void signup_page_submits_codes_and_applies_resend_cooldown() {
+        App::Views::SignupPage page;
+        page.resize(820, 700);
+        QFile stylesheet(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../forms/UI/Global.qss");
+        QVERIFY(stylesheet.open(QIODevice::ReadOnly));
+        page.setStyleSheet(QString::fromUtf8(stylesheet.readAll()));
+        page.show();
+        auto* existing = page.findChild<QPushButton*>("existing_verification_button");
+        auto* title = page.findChild<QLabel*>("titleLabel");
+        auto* back = page.findChild<QPushButton*>("login_button_");
+        QVERIFY(existing); QVERIFY(title); QVERIFY(back);
+        QVERIFY(existing->isVisible());
+        existing->click();
+        QVERIFY(!existing->isVisible());
+        QCOMPARE(title->text(), "Verify your email");
+        page.show_verification("person@example.invalid");
+        auto* code = page.findChild<QLineEdit*>("verification_code");
+        auto* verify = page.findChild<QPushButton*>("verify_email_button");
+        auto* resend = page.findChild<QPushButton*>("resend_code_button");
+        auto* email = page.findChild<QLineEdit*>("verification_email");
+        QVERIFY(code); QVERIFY(verify); QVERIFY(resend);
+        QVERIFY(email);
+        QCOMPARE(resend->text(), "Send code");
+        QSignalSpy requested(&page, &App::Views::SignupPage::resend_requested);
+        resend->click();
+        QCOMPARE(requested.count(), 1);
+        QCOMPARE(requested.first().first().toString(), "person@example.invalid");
+        QCOMPARE(resend->text(), "Send code");
+        page.set_status("Could not send code");
+        QCOMPARE(resend->text(), "Send code");
+        QCoreApplication::processEvents();
+        QVERIFY(resend->mapTo(&page, QPoint{}).y() < code->mapTo(&page, QPoint{}).y());
+        QVERIFY(back->mapTo(&page, QPoint{}).y() > resend->mapTo(&page, QPoint{}).y());
+        int visible_titles = 0;
+        for (const auto* label : page.findChildren<QLabel*>())
+            if (label->isVisible() && label->property("role").toString() == "title") ++visible_titles;
+        QCOMPARE(visible_titles, 1);
+        if (const auto screenshot = qEnvironmentVariable("INVOICE_TEST_UI_CAPTURE"); !screenshot.isEmpty())
+            QVERIFY(page.grab().save(screenshot));
+        QSignalSpy submitted(&page, &App::Views::SignupPage::verification_requested);
+        code->setText("123"); verify->click(); QVERIFY(submitted.isEmpty());
+        code->setText("012345"); verify->click(); QCOMPARE(submitted.count(), 1);
+        QCOMPARE(submitted.first().at(0).toString(), "person@example.invalid");
+        QCOMPARE(submitted.first().at(1).toString(), "012345");
+        QVERIFY(!verify->isEnabled());
+        QVERIFY(!code->isEnabled());
+        page.set_status("Invalid code"); QVERIFY(verify->isEnabled());
+        QVERIFY(code->isEnabled());
+        page.code_sent(); QVERIFY(!resend->isEnabled());
+        QCOMPARE(resend->text(), "Resend code (60s)");
+        email->setFocus();
+        email->selectAll();
+        QTest::keyClicks(email, "other@example.invalid");
+        QCOMPARE(resend->text(), "Send code");
+        QVERIFY(resend->isEnabled());
+        QVERIFY(code->text().isEmpty());
+        QCOMPARE(requested.count(), 1); // Editing an address never sends an email.
+        page.code_sent(); // Also covers automatic delivery following signup.
+        QCOMPARE(resend->text(), "Resend code (60s)");
+        page.reset_form(); QVERIFY(code->text().isEmpty());
+        QCOMPARE(resend->text(), "Send code");
+        QCOMPARE(title->text(), "Create your account");
+        QVERIFY(existing->isVisible());
+        QVERIFY(!verify->isVisible());
+    }
+
     void large_business_list_loads_after_rejected_login() {
         SessionServer server;
         QVERIFY(server.start());
@@ -583,5 +697,5 @@ class FrontendSessionTests : public QObject {
     }
 };
 
-QTEST_GUILESS_MAIN(FrontendSessionTests)
+QTEST_MAIN(FrontendSessionTests)
 #include "FrontendSessionTests.moc"

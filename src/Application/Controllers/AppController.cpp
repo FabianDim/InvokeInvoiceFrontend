@@ -48,6 +48,19 @@ AppController::AppController(App::Views::MainWindow* main,
                      &App::Views::SignupPage::signup_requested,
                      api_,
                      &Infrastructure::Http::ApiClient::do_signup);
+    connect(main_->signup_page(), &App::Views::SignupPage::verification_requested, api_, &Infrastructure::Http::ApiClient::verify_email);
+    connect(main_->signup_page(), &App::Views::SignupPage::resend_requested, api_, &Infrastructure::Http::ApiClient::resend_verification);
+    connect(api_, &Infrastructure::Http::ApiClient::verification_required, this, [this](const QString& email) {
+        main_->signup_page()->show_verification(email);
+        page_navigation(Page::Signup);
+    });
+    connect(api_, &Infrastructure::Http::ApiClient::verification_code_sent, main_->signup_page(), &App::Views::SignupPage::code_sent);
+    connect(api_, &Infrastructure::Http::ApiClient::verification_failed, main_->signup_page(), &App::Views::SignupPage::set_status);
+    connect(api_, &Infrastructure::Http::ApiClient::verification_succeeded, this, [this]() {
+        main_->signup_page()->reset_form();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status("Email verified. You can now log in.");
+    });
     QObject::connect(api_, &Infrastructure::Http::ApiClient::signup_succeeded, this, [this]() {
         page_navigation(Page::Login);
         main_->login_page()->set_status("Account created. You can now log in.");
