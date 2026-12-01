@@ -31,6 +31,9 @@ class ApiClient : public QObject {
     void export_saved_invoice(const QString& id, const QString& path);
     void do_login(const QString& email, const QString& password, bool remember);
     void do_signup(const QJsonDocument& details);
+    void verify_email(const QString& email, const QString& code);
+    void resend_verification(const QString& email);
+    void verification_request(const QString& path, const QJsonObject& payload, bool resend);
     void get_business_list();
     void save_invoice_settings(const QJsonObject& settings);
     void get_stock_list();
@@ -70,6 +73,10 @@ class ApiClient : public QObject {
     void login_succeeded();
     void login_failed(const QString& message);
     void signup_succeeded();
+    void verification_required(const QString& email);
+    void verification_succeeded();
+    void verification_failed(const QString& message);
+    void verification_code_sent();
     void signup_failed(const QString& message);
     void resource_saved(const QString& resource);
     void resource_save_failed(const QString& message);

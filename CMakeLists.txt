@@ -101,6 +101,7 @@ add_library(frontend_core OBJECT
     include/View/UICode/Views/SignupPage.h
     include/View/UICode/Widgets/AnimatedButton.h
     include/View/UiStyle.h
+    include/View/BrandLogo.h
     forms/Invoice_Resources.qrc
 )
 target_include_directories(frontend_core PUBLIC include api "${CMAKE_CURRENT_BINARY_DIR}/generated")

@@ -1,5 +1,6 @@
 #include "View/UICode/Views/LandingPage.h"
 #include "View/UiStyle.h"
+#include "View/BrandLogo.h"
 
 namespace App::Views {
 LandingPage::LandingPage(Invoke::Domain::Accounts::IAccountManager&, QWidget* parent) : QWidget(parent) {
@@ -14,6 +15,7 @@ LandingPage::LandingPage(Invoke::Domain::Accounts::IAccountManager&, QWidget* pa
 void LandingPage::createPageLayout() {
     inner_layout_->setContentsMargins(0, 0, 0, 0);
     inner_layout_->setSpacing(16);
+    inner_layout_->addWidget(brand_logo(title_widget_, 208), 0, Qt::AlignLeft);
     auto* title = UiStyle::label("Invoke Invoice System", title_widget_, "title");
     title->setObjectName("titleLabel");
     title->setAlignment(Qt::AlignLeft);
