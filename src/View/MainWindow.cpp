@@ -15,6 +15,7 @@
 #include <QScrollBar>
 #include <QTimer>
 #include "View/UiStyle.h"
+#include "View/BrandLogo.h"
 #include "Infrastructure/Enums/RouteEnums.h"
 
 App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& acctMgr, QWidget* parent)
@@ -32,11 +33,7 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     auto* brand_layout = new QHBoxLayout(brand_bar);
     brand_layout->setContentsMargins(28, 12, 28, 12);
     brand_layout->setSpacing(12);
-    auto* mark = UiStyle::label("/i", brand_bar, "brandMark");
-    mark->setAlignment(Qt::AlignCenter);
-    mark->setFixedSize(36, 36);
-    brand_layout->addWidget(mark);
-    brand_layout->addWidget(UiStyle::label("invoke", brand_bar, "wordmark"));
+    brand_layout->addWidget(brand_logo(brand_bar));
     brand_layout->addStretch();
     brand_layout->addWidget(UiStyle::label("INVOICE WORKSPACE", brand_bar, "brandCaption"));
     vbox->addWidget(brand_bar);
