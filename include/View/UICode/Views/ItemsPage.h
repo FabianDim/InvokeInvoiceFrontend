@@ -23,19 +23,27 @@ class ItemsPage : public QWidget {
     void load_items(bool refresh = false);
     void populate_items(const QJsonDocument& items);
     void set_error(const QString& message);
+    void record_deleted(quint64 request_id);
+    void record_delete_failed(const QString& message, quint64 request_id);
     void record_updated(quint64 request_id);
     void record_update_failed(const QString& message, quint64 request_id);
 
   signals:
     void navigate_to(Page page);
     void items_requested(bool refresh);
+    void record_delete_requested(const QString& resource, const QJsonObject& data, quint64 request_id);
     void record_update_requested(const QString& resource, const QJsonObject& data, quint64 request_id);
 
   private:
     void create_page_layout();
+    void delete_record(QTableWidget* table, int row);
     void edit_record(QTableWidget* table, int row);
     void update_edit_button();
     QPointer<QDialog> record_editor_;
+    QPointer<QDialog> delete_confirmation_;
+    quint64 record_delete_request_ = 0;
+    bool deleting_ = false;
+    QPushButton* delete_record_button_ = nullptr;
     quint64 record_edit_request_ = 0;
     QPushButton* edit_record_button_;
     void populate_table(QTableWidget* table, const QJsonArray& items, const QStringList& fields);

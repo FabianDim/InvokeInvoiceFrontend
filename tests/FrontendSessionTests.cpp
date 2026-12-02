@@ -146,6 +146,31 @@ class FrontendSessionTests : public QObject {
     Q_OBJECT
 
   private slots:
+    void password_change_uses_bearer_and_clears_session_only_after_success() {
+        SessionServer server; QVERIFY(server.start());
+        server.login_body = R"({"ok":true,"token":"first-token","user":{"_id":"65d000000000000000000001","email":"person@example.invalid"}})";
+        QJsonObject received; QByteArray authorization; bool fail = true;
+        server.http.route("/auth/change-password", QHttpServerRequest::Method::Post, [&](const QHttpServerRequest& request) {
+            received = QJsonDocument::fromJson(request.body()).object(); authorization = request.value("Authorization");
+            return fail ? QHttpServerResponse(QJsonObject{{"error", "Current password is incorrect"}}, StatusCode::Forbidden)
+                        : QHttpServerResponse(QJsonObject{{"ok", true}});
+        });
+        FrontendAccountSession account;
+        ApiClient api(server.url(), &account);
+        QSignalSpy login(&api, &ApiClient::login_succeeded), changed(&api, &ApiClient::password_changed);
+        QSignalSpy failed(&api, &ApiClient::password_change_failed);
+        api.do_login("person@example.invalid", " old password ", false); QTRY_COMPARE(login.size(), 1);
+        api.change_password(" old password ", " new password 123 "); QTRY_COMPARE(failed.size(), 1);
+        QVERIFY(account.is_logged_in()); QCOMPARE(changed.size(), 0);
+        QCOMPARE(authorization, QByteArray("Bearer first-token"));
+        QCOMPARE(received.value("currentPassword").toString(), QString(" old password "));
+        QCOMPARE(received.value("newPassword").toString(), QString(" new password 123 "));
+        fail = false; api.change_password(" old password ", " new password 123 "); QTRY_COMPARE(changed.size(), 1);
+        QVERIFY(!account.is_logged_in());
+        api.change_password(" old password ", " new password 123 "); QCOMPARE(failed.size(), 2);
+        api.set_offline(true); api.change_password(" old password ", " new password 123 "); QCOMPARE(failed.size(), 3);
+    }
+
     void unverified_login_opens_verification_without_authenticating() {
         SessionServer server;
         QVERIFY(server.start());

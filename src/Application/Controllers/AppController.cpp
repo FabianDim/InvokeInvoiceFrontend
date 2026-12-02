@@ -74,14 +74,19 @@ AppController::AppController(App::Views::MainWindow* main,
         api_->get_business_list();
         page_navigation(Page::Dashboard);
     });
-    QObject::connect(main_, &App::Views::MainWindow::logged_out, this, [this]() {
-        api_->clear_session();
+    const auto clear_session_views = [this]() {
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
+        main_->items_page()->business_selected({});
+        main_->invoices_page()->business_selected({});
         main_->new_invoice_page()->reset_form();
         main_->new_invoice_stock_page()->reset_invoice();
         main_->default_invoice_settings_page()->reset_form();
         for (auto* form : {main_->client_page(), main_->business_settings_page(), main_->stock_settings_page(), main_->account_settings_page()})
             form->set_offline(false);
+    };
+    QObject::connect(main_, &App::Views::MainWindow::logged_out, this, [this, clear_session_views]() {
+        api_->clear_session();
+        clear_session_views();
     });
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::login_failed,
@@ -113,6 +118,16 @@ AppController::AppController(App::Views::MainWindow* main,
                      this, &AppController::page_navigation);
     QObject::connect(main_->default_invoice_settings_page(), &App::Views::DefaultInvoiceSettings::navigate_to,
                      this, &AppController::page_navigation);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::password_change_requested, api_, &Infrastructure::Http::ApiClient::change_password);
+    connect(api_, &Infrastructure::Http::ApiClient::password_change_failed, main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
+    connect(api_, &Infrastructure::Http::ApiClient::password_changed, this, [this, clear_session_views]() {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status("Password changed. Sign in with your new password.");
+    });
+    connect(main_->items_page(), &App::Views::ItemsPage::record_delete_requested, api_, &Infrastructure::Http::ApiClient::delete_record);
+    connect(api_, &Infrastructure::Http::ApiClient::record_deleted, main_->items_page(), &App::Views::ItemsPage::record_deleted);
+    connect(api_, &Infrastructure::Http::ApiClient::record_delete_failed, main_->items_page(), &App::Views::ItemsPage::record_delete_failed);
     connect(main_->items_page(), &App::Views::ItemsPage::record_update_requested, api_, &Infrastructure::Http::ApiClient::update_record);
     connect(api_, &Infrastructure::Http::ApiClient::record_updated, main_->items_page(), &App::Views::ItemsPage::record_updated);
     connect(api_, &Infrastructure::Http::ApiClient::record_update_failed, main_->items_page(), &App::Views::ItemsPage::record_update_failed);

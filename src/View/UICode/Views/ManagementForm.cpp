@@ -47,7 +47,7 @@ ManagementForm::ManagementForm(const QString& title,
     if (!editing_) layout->addWidget(
         UiStyle::label(resource_ == "account" ? "YOUR PROFILE" : "BUSINESS ESSENTIALS", content, "eyebrow"));
     layout->addWidget(heading);
-    const auto description = resource_ == "account"    ? "Keep your personal details up to date."
+    const auto description = resource_ == "account"    ? "Use a new password with at least 12 characters. You will need to sign in again on all devices."
                              : resource_ == "business" ? "The details behind every invoice you send."
                              : resource_ == "client"   ? "Contact details, addresses and pricing, together in one place."
                                                        : "Keep your products and pricing in one place.";
@@ -103,8 +103,12 @@ ManagementForm::ManagementForm(const QString& title,
         input->setPlaceholderText(field);
         if (resource_ == "client" && field == "Street address")
             input->setToolTip("Include the suburb or locality with the street address.");
-        if (resource_ == "account" && field == "Password")
-            input->setEchoMode(QLineEdit::Password);
+        if (resource_ == "account") {
+            if (field.contains("password", Qt::CaseInsensitive)) {
+                input->setEchoMode(QLineEdit::Password);
+                input->setMaxLength(72);
+            } else input->setReadOnly(true);
+        }
         const bool required = field_required(field) || (resource_ == "stock" && field == "Unit");
         input->setProperty("required", required);
         auto label_text = definition ? definition->label : field;
@@ -122,7 +126,7 @@ ManagementForm::ManagementForm(const QString& title,
                 } else input->setText(value.toString());
             }
         }
-        auto* label = new QLabel(label_text + (required ? ":" : " (optional):"), this);
+        auto* label = new QLabel(label_text + (resource_ == "account" || required ? ":" : " (optional):"), this);
         label->setBuddy(input);
         if (resource_ == "stock" && (field == "Quantity" || field == "Margin"))
             input->setToolTip("Leave blank to use 0.");
@@ -187,7 +191,7 @@ ManagementForm::ManagementForm(const QString& title,
 
     UiStyle::form(form_layout_);
     auto* buttons = new UiStyle::ActionRow(content);
-    auto* save = new QPushButton(editing_ ? "Save changes" : resource_ == "client" ? "Save customer" : "Save", this);
+    auto* save = new QPushButton(editing_ ? "Save changes" : resource_ == "client" ? "Save customer" : resource_ == "account" ? "Change password" : "Save", this);
     auto* back = new QPushButton(editing_ ? "Cancel" : "Back", this);
     save->setObjectName(editing_ ? resource_ + "_edit_save" : "register_button_");
     back->setObjectName(editing_ ? resource_ + "_edit_cancel" : "login_button_");
@@ -234,6 +238,7 @@ ManagementForm::ManagementForm(const QString& title,
 }
 
 bool ManagementForm::field_required(const QString& field) const {
+    if (resource_ == "account") return field.contains("password", Qt::CaseInsensitive);
     if (!definition_) return true;
     const auto* entry = definition_->field(field);
     return entry && entry->required;
@@ -243,6 +248,18 @@ void ManagementForm::submit_form() {
     if (saving_)
         return;
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "ManagementForm.submit_form");
+    if (resource_ == "account") {
+        const auto value = [this](const QString& field) { const auto index = field_names_.indexOf(field); return index >= 0 ? inputs_[index]->text() : QString{}; };
+        const auto current = value("Current password"), replacement = value("New password");
+        if (current.isEmpty()) { set_status("Enter your current password."); return; }
+        if (replacement != value("Confirm password")) { set_status("New passwords do not match."); return; }
+        if (replacement.toUcs4().size() < 12 || replacement.toUtf8().size() > 72 || replacement.contains(QChar(0)) || current == replacement) {
+            set_status("Use a different new password of at least 12 characters and at most 72 UTF-8 bytes."); return;
+        }
+        set_saving(true); set_status("Changing password...");
+        emit password_change_requested(current, replacement);
+        return;
+    }
     for (int index = 0; index < inputs_.size(); ++index) {
         if (field_required(field_names_[index]) && inputs_[index]->text().trimmed().isEmpty()) {
             qCWarning(Infrastructure::Logging::ui)
@@ -474,6 +491,6 @@ void App::Views::ManagementForm::set_offline(bool offline) {
     if (logo_path_)
         logo_path_->clear();
     logo_data_.clear();
-    findChild<QPushButton*>("register_button_")->setText(offline ? "Use in demo" : resource_ == "client" ? "Save customer" : "Save");
+    findChild<QPushButton*>("register_button_")->setText(offline ? "Use in demo" : resource_ == "client" ? "Save customer" : resource_ == "account" ? "Change password" : "Save");
     set_status(offline ? "This record is only kept for the current demo." : "");
 }

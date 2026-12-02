@@ -58,10 +58,16 @@ void ItemsPage::create_page_layout() {
             QMenu menu(table);
             auto* edit = menu.addAction(table == stock_table_ ? "Edit stock item" : table == clients_table_ ? "Edit customer" : "Edit business");
             edit->setEnabled(refresh_button_->isEnabled());
+            QAction* remove = nullptr;
+            if (table != business_table_) {
+                remove = menu.addAction(table == stock_table_ ? "Delete stock item" : "Delete customer");
+                remove->setEnabled(refresh_button_->isEnabled() && !record_editor_ && !deleting_);
+            }
             auto* view = menu.addAction("View record ID");
             auto* copy = menu.addAction("Copy record ID");
             auto* selected = menu.exec(table->viewport()->mapToGlobal(point));
             if (selected == edit) edit_record(table, cell->row());
+            if (remove && selected == remove) delete_record(table, cell->row());
             if (selected == copy) QApplication::clipboard()->setText(id);
             if (selected == view) {
                 QMessageBox dialog(QMessageBox::Information, "Record ID", id, QMessageBox::Ok, this);
@@ -102,8 +108,16 @@ void ItemsPage::create_page_layout() {
         auto* table = qobject_cast<QTableWidget*>(tabs_->currentWidget());
         if (table) edit_record(table, table->currentRow());
     });
+    delete_record_button_ = new QPushButton("Delete customer", this);
+    delete_record_button_->setObjectName("delete_record");
+    UiStyle::button(delete_record_button_);
+    delete_record_button_->setEnabled(false);
+    connect(delete_record_button_, &QPushButton::clicked, this, [this]() {
+        if (auto* table = qobject_cast<QTableWidget*>(tabs_->currentWidget())) delete_record(table, table->currentRow());
+    });
     buttons->addWidget(back);
     buttons->addWidget(edit_record_button_);
+    buttons->addWidget(delete_record_button_);
     buttons->addWidget(refresh_button_);
     layout->addWidget(buttons);
     connect(back, &QPushButton::clicked, this, [this]() { emit navigate_to(Page::Dashboard); });
@@ -117,6 +131,9 @@ void ItemsPage::business_selected(const QJsonObject& business) {
                                         : business.value("BusinessName").toString("Business"));
     if (id != business_id_ || id.isEmpty()) {
         ++record_edit_request_;
+        ++record_delete_request_;
+        deleting_ = false;
+        if (delete_confirmation_) delete_confirmation_->reject();
         if (record_editor_) record_editor_->reject();
         business_id_ = id;
         for (auto* table : {business_table_, clients_table_, stock_table_}) {
@@ -135,7 +152,7 @@ void ItemsPage::business_selected(const QJsonObject& business) {
 
 void ItemsPage::load_items(bool refresh) {
     ::Infrastructure::Logging::Operation operation(::Infrastructure::Logging::ui(), "ItemsPage.load_items");
-    if (business_id_.isEmpty())
+    if (business_id_.isEmpty() || deleting_)
         return;
     UiStyle::message(status_label_, "Loading business records...");
     refresh_button_->setEnabled(false);
@@ -208,12 +225,18 @@ void ItemsPage::update_edit_button() {
         tabs_->setFixedHeight(table->height() + tabs_->tabBar()->sizeHint().height() + 4);
     auto* table = qobject_cast<QTableWidget*>(tabs_->currentWidget());
     edit_record_button_->setText(table == stock_table_ ? "Edit stock item" : table == clients_table_ ? "Edit customer" : "Edit business");
-    edit_record_button_->setEnabled(!business_id_.isEmpty() && refresh_button_->isEnabled() &&
-        table && !table->selectedItems().isEmpty());
+    const bool available = !business_id_.isEmpty() && refresh_button_->isEnabled() && !deleting_ &&
+        table && !table->selectedItems().isEmpty();
+    edit_record_button_->setEnabled(available);
+    if (delete_record_button_) {
+        delete_record_button_->setVisible(table != business_table_);
+        delete_record_button_->setText(table == stock_table_ ? "Delete stock item" : "Delete customer");
+        delete_record_button_->setEnabled(available && table != business_table_ && !record_editor_);
+    }
 }
 
 void ItemsPage::edit_record(QTableWidget* table, int row) {
-    if (business_id_.isEmpty() || !refresh_button_->isEnabled() || !table->item(row, 0)) return;
+    if (business_id_.isEmpty() || deleting_ || delete_confirmation_ || !refresh_button_->isEnabled() || !table->item(row, 0)) return;
     if (record_editor_) { record_editor_->raise(); return; }
     const auto record = table->item(row, 0)->data(Qt::UserRole + 1).toJsonObject();
     const QString resource = table == stock_table_ ? "stock" : table == clients_table_ ? "client" : "business";
@@ -265,4 +288,49 @@ void ItemsPage::record_update_failed(const QString& message, quint64 request_id)
     if (request_id != record_edit_request_ || !record_editor_) return;
     record_editor_->setEnabled(true);
     record_editor_->findChild<ManagementForm*>()->save_failed(message);
+}
+
+void ItemsPage::delete_record(QTableWidget* table, int row) {
+    if (table == business_table_ || business_id_.isEmpty() || deleting_ || record_editor_ || delete_confirmation_ ||
+        !refresh_button_->isEnabled() || !table->item(row, 0)) return;
+    const auto record = table->item(row, 0)->data(Qt::UserRole + 1).toJsonObject();
+    const auto id = record.value("_id").toString();
+    if (id.isEmpty()) return;
+    const auto business = business_id_;
+    const QString resource = table == stock_table_ ? "stock" : "client";
+    auto* dialog = new QMessageBox(QMessageBox::Warning, resource == "stock" ? "Delete stock item" : "Delete customer",
+        "Delete \"" + record.value("Name").toString() + "\"? This cannot be undone. Existing invoice history will be kept.",
+        QMessageBox::Yes | QMessageBox::Cancel, this);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setObjectName("delete_record_confirmation");
+    dialog->button(QMessageBox::Yes)->setText("Delete");
+    dialog->setDefaultButton(QMessageBox::Cancel);
+    dialog->setEscapeButton(QMessageBox::Cancel);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    delete_confirmation_ = dialog;
+    const auto generation = record_delete_request_;
+    connect(dialog, &QDialog::finished, this, [=, this](int result) {
+        delete_confirmation_ = nullptr;
+        if (result != QMessageBox::Yes || generation != record_delete_request_ || business != business_id_) return;
+        deleting_ = true;
+        refresh_button_->setEnabled(false);
+        update_edit_button();
+        UiStyle::message(status_label_, "Deleting record...");
+        emit record_delete_requested(resource, QJsonObject{{"_id", id}, {"BusinessID", business}}, ++record_delete_request_);
+    });
+    dialog->open();
+}
+
+void ItemsPage::record_deleted(quint64 request_id) {
+    if (request_id != record_delete_request_ || !deleting_) return;
+    deleting_ = false;
+    load_items(true);
+}
+
+void ItemsPage::record_delete_failed(const QString& message, quint64 request_id) {
+    if (request_id != record_delete_request_ || !deleting_) return;
+    deleting_ = false;
+    UiStyle::message(status_label_, message);
+    refresh_button_->setEnabled(!business_id_.isEmpty());
+    update_edit_button();
 }

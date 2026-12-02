@@ -1256,12 +1256,145 @@ class BusinessSessionTests : public QObject {
         settings.findChild<QPushButton*>("save_invoice_defaults")->click();
         QVERIFY(qvariant_cast<QJsonDocument>(businesses.last().first()).object().value(id).toObject().value("BankBSB").toString().isEmpty());
     }
+    void password_change_returns_to_login_and_clears_account_views() {
+        RecordingServer server; QVERIFY(server.start());
+        server.http.route("/auth/login", QHttpServerRequest::Method::Post, []() {
+            return QHttpServerResponse(QJsonObject{{"ok", true}, {"token", "test-token"},
+                {"user", QJsonObject{{"_id", "65d000000000000000000001"}, {"email", "person@example.invalid"}}}});
+        });
+        server.http.route("/auth/change-password", QHttpServerRequest::Method::Post, []() {
+            return QHttpServerResponse(QJsonObject{{"ok", true}});
+        });
+        TestAccountManager account;
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        window.show();
+        QSignalSpy login(&api, &ApiClient::login_succeeded), changed(&api, &ApiClient::password_changed);
+        api.do_login("person@example.invalid", "old password", false); QTRY_COMPARE(login.size(), 1);
+        auto* form = window.account_settings_page(); window.show_page(form);
+        auto fields = form->findChildren<QLineEdit*>("form_input");
+        fields[3]->setText("old password"); fields[4]->setText("new password 123"); fields[5]->setText("new password 123");
+        form->findChild<QPushButton*>("register_button_")->click(); QTRY_COMPARE(changed.size(), 1);
+        QVERIFY(!account.is_logged_in()); QVERIFY(window.login_page()->isVisible());
+        QVERIFY(!window.dashboard_page()->has_business()); QVERIFY(!form->saving());
+        for (const auto* field : fields) QVERIFY(field->text().isEmpty());
+        QCOMPARE(form->findChild<QPushButton*>("register_button_")->text(), QString("Change password"));
+    }
+
+    void password_form_validates_confirmation_and_preserves_spaces() {
+        TestAccountManager account;
+        App::Views::MainWindow window(account);
+        auto* form = window.account_settings_page();
+        const auto fields = form->findChildren<QLineEdit*>("form_input");
+        QCOMPARE(fields.size(), 6);
+        for (int i = 0; i < 3; ++i) QVERIFY(fields[i]->isReadOnly());
+        for (int i = 3; i < 6; ++i) QCOMPARE(fields[i]->echoMode(), QLineEdit::Password);
+        QSignalSpy submitted(form, &App::Views::ManagementForm::password_change_requested);
+        auto* save = form->findChild<QPushButton*>("register_button_");
+        fields[3]->setText(" old password ");
+        fields[4]->setText(" new password 123 ");
+        fields[5]->setText("different"); save->click(); QCOMPARE(submitted.size(), 0);
+        fields[4]->setText("short"); fields[5]->setText("short"); save->click(); QCOMPARE(submitted.size(), 0);
+        fields[4]->setText(QString(40, QChar(0x00e9))); fields[5]->setText(fields[4]->text());
+        save->click(); QCOMPARE(submitted.size(), 0); // bcrypt's byte limit, not character limit.
+        fields[4]->setText(" new password 123 "); fields[5]->setText(fields[4]->text());
+        save->click(); QCOMPARE(submitted.size(), 1); QVERIFY(form->saving());
+        QCOMPARE(submitted.first()[0].toString(), QString(" old password "));
+        QCOMPARE(submitted.first()[1].toString(), QString(" new password 123 "));
+        save->click(); QCOMPARE(submitted.size(), 1);
+        form->save_failed("Current password is incorrect"); QVERIFY(!form->saving());
+        save->click(); QCOMPARE(submitted.size(), 2);
+        form->save_succeeded();
+        for (int i = 3; i < 6; ++i) QVERIFY(fields[i]->text().isEmpty());
+    }
+
+    void record_deletion_demo_is_scoped_and_preserves_history() {
+        Application::Invoices::OfflineInvoiceSession session;
+        const auto business = session.save("business", {{"Business name", "One"}}, {});
+        const auto other = session.save("business", {{"Business name", "Two"}}, {});
+        const auto stock = session.save("stock", {{"Name", "Item"}, {"Quantity", 4}, {"Price", 5}}, business);
+        const auto customer = session.save("client", {{"Name", "Customer"}, {"StockPrices", QJsonObject{{stock, 3}}}}, business);
+        const QJsonObject invoice{{"_id", "saved"}, {"BusinessID", business}, {"Client", QJsonObject{{"Name", "Customer"}}}};
+        session.invoices.append(invoice);
+        const auto revision = session.revision();
+        QVERIFY_EXCEPTION_THROWN(session.delete_record(other, "stock", stock), std::invalid_argument);
+        QVERIFY_EXCEPTION_THROWN(session.delete_record(business, "business", business), std::invalid_argument);
+        QCOMPARE(session.revision(), revision);
+        session.delete_record(business, "stock", stock);
+        QVERIFY(session.stocks.isEmpty());
+        QVERIFY(session.clients.first().toObject().value("StockPrices").toObject().isEmpty());
+        QVERIFY(session.revision() > revision);
+        session.delete_record(business, "client", customer);
+        QVERIFY(session.clients.isEmpty());
+        QCOMPARE(session.invoices, QJsonArray{invoice}); QCOMPARE(session.businesses.size(), 2);
+        QVERIFY_EXCEPTION_THROWN(session.delete_record(business, "client", customer), std::invalid_argument);
+    }
+
+    void record_deletion_requires_confirmation_and_recovers_from_failure() {
+        App::Views::ItemsPage page;
+        const QString business = "65a000000000000000000001";
+        page.business_selected({{"_id", business}}); page.populate_items(business_items(business));
+        page.show();
+        auto* tabs = page.findChild<QTabWidget*>("business_items_tabs");
+        auto* remove = page.findChild<QPushButton*>("delete_record");
+        QVERIFY(remove->isHidden());
+        tabs->setCurrentIndex(1);
+        auto* table = page.findChild<QTableWidget*>("client_records"); table->selectRow(0);
+        QVERIFY(remove->isEnabled());
+        QSignalSpy requests(&page, &App::Views::ItemsPage::record_delete_requested);
+        QSignalSpy refresh(&page, &App::Views::ItemsPage::items_requested);
+        remove->click();
+        auto* dialog = page.findChild<QMessageBox*>("delete_record_confirmation"); QVERIFY(dialog);
+        QCOMPARE(dialog->defaultButton(), dialog->button(QMessageBox::Cancel));
+        dialog->button(QMessageBox::Cancel)->click(); QCOMPARE(requests.size(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        remove->click(); dialog = page.findChild<QMessageBox*>("delete_record_confirmation"); QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click(); QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first()[0].toString(), QString("client"));
+        QCOMPARE(requests.first()[1].toJsonObject().value("BusinessID").toString(), business);
+        QVERIFY(!remove->isEnabled()); QCOMPARE(table->rowCount(), 1);
+        const auto id = requests.first()[2].toULongLong();
+        page.record_delete_failed("Try again", id); QVERIFY(remove->isEnabled()); QCOMPARE(table->rowCount(), 1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        remove->click(); dialog = page.findChild<QMessageBox*>("delete_record_confirmation"); QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click(); QCOMPARE(requests.size(), 2);
+        page.record_deleted(requests.last()[2].toULongLong()); QCOMPARE(refresh.size(), 1);
+        page.business_selected({{"_id", "other"}});
+        page.record_delete_failed("Stale error", id);
+        QVERIFY(!page.findChild<QLabel*>("items_status")->text().contains("Stale"));
+    }
+
+    void record_deletion_http_failure_retry_and_stale_response() {
+        RecordingServer server; QVERIFY(server.start());
+        QJsonObject received; bool fail = true;
+        server.http.route("/stock/delete", QHttpServerRequest::Method::Post, [&](const QHttpServerRequest& request) {
+            received = QJsonDocument::fromJson(request.body()).object();
+            return fail ? QHttpServerResponse(QJsonObject{{"error", "Try again"}}, QHttpServerResponse::StatusCode::ServiceUnavailable)
+                        : QHttpServerResponse(QJsonObject{{"ok", true}});
+        });
+        ApiClient api(server.url(), nullptr);
+        const QString business = "65a000000000000000000001";
+        api.business_selected({{"_id", business}});
+        QSignalSpy saved(&api, &ApiClient::record_deleted), failed(&api, &ApiClient::record_delete_failed);
+        QSignalSpy items(&api, &ApiClient::business_items_received);
+        const QJsonObject record{{"_id", "65c000000000000000000001"}, {"BusinessID", business}};
+        api.get_business_items(); QTRY_COMPARE(items.size(), 1);
+        api.delete_record("business", record, 1); QCOMPARE(failed.size(), 1); QVERIFY(received.isEmpty());
+        api.delete_record("stock", record, 2); QTRY_COMPARE(failed.size(), 2); QCOMPARE(received, record);
+        QCOMPARE(saved.size(), 0);
+        fail = false; api.delete_record("stock", record, 3); QTRY_COMPARE(saved.size(), 1);
+        api.get_business_items(); QTRY_COMPARE(items.size(), 2); QCOMPARE(server.items_businesses.size(), 2);
+        api.delete_record("stock", record, 4); api.business_selected({{"_id", "other"}});
+        QTest::qWait(80); QCOMPARE(saved.size(), 1);
+    }
+
     void account_settings_populates_current_identity_on_each_visit() {
         TestAccountManager account;
         App::Views::MainWindow window(account);
         auto* form = window.account_settings_page();
         const auto fields = form->findChildren<QLineEdit*>("form_input");
-        QCOMPARE(fields.size(), 4);
+        QCOMPARE(fields.size(), 6);
 
         // The window and form are constructed before sign-in completes.
         auto first_user = std::make_shared<User>("alex@example.com", "never display this");

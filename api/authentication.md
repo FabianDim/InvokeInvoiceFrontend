@@ -27,3 +27,25 @@ retain access; new accounts always start unverified.
 
 Deploy the backend before distributing the desktop update. Old desktops cannot
 complete verification; users of those versions must upgrade for new signups.
+
+## Password changes
+
+`POST /auth/change-password` requires a bearer session and JSON strings
+`{currentPassword, newPassword}`. It verifies the current password against the
+signed-in account. Passwords are never trimmed. The new password must differ,
+contain at least 12 Unicode characters, fit within bcrypt's 72-byte UTF-8 limit,
+and contain no NUL characters. The current password must be nonempty, at most
+72 UTF-8 bytes, and contain no NUL characters.
+
+Success returns `{ok: true}` with `Cache-Control: no-store`. All existing sessions,
+including the caller's and sessions in other backend processes, become invalid.
+The desktop clears its session and returns to login. A persistent password version
+is checked on protected requests; it is captured with the password hash during
+login so a concurrent password change cannot authenticate an old password under
+the new version. Accounts without a version remain compatible until a change.
+
+Invalid input returns 400, incorrect/currently changed credentials return 403,
+missing or expired sessions return 401, and database failures during the change
+return 503. Five attempts per account per backend process are allowed per minute;
+exceeding this returns 429 with `Retry-After`. If session-version validation cannot
+reach the database, protected requests fail closed with 401.

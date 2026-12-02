@@ -19,6 +19,7 @@ class OfflineInvoiceSession {
 
     QString save(const QString& resource, QJsonObject data, const QString& business_id);
     void update_record(const QString& business_id, const Domain::Records::RecordUpdate& update);
+    void delete_record(const QString& business_id, const QString& resource, const QString& id);
     QJsonObject items(const QString& business_id) const;
     void clear_invoice();
     void begin_invoice(QJsonObject details, const QString& business_id);
