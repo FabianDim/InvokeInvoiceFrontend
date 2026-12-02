@@ -252,7 +252,7 @@ App::Views::ManagementForm* App::Views::MainWindow::stock_settings_page() {
 App::Views::ManagementForm* App::Views::MainWindow::account_settings_page() {
     if (!account_settings_page_) {
         account_settings_page_ =
-            new ManagementForm("Account Settings", "account", {"First name", "Last name", "Email", "Password"}, this);
+            new ManagementForm("Account Settings", "account", {"First name", "Last name", "Email", "Current password", "New password", "Confirm password"}, this);
         pagesStack->addWidget(account_settings_page_);
     }
     return account_settings_page_;

@@ -100,6 +100,28 @@ void OfflineInvoiceSession::update_record(const QString& business_id, const Doma
     throw std::invalid_argument("This record is no longer available for this business.");
 }
 
+void OfflineInvoiceSession::delete_record(const QString& business_id, const QString& resource, const QString& id) {
+    if (resource != "client" && resource != "stock") throw std::invalid_argument("Only customers and stock items can be deleted.");
+    if (!businesses.contains(business_id) || id.isEmpty()) throw std::invalid_argument("Choose a record from the selected business.");
+    auto& records = resource == "client" ? clients : stocks;
+    for (int index = 0; index < records.size(); ++index) {
+        const auto record = records[index].toObject();
+        if (record.value("BusinessID").toString() != business_id || record.value("_id").toString() != id) continue;
+        records.removeAt(index);
+        if (resource == "stock") {
+            for (int customer = 0; customer < clients.size(); ++customer) {
+                auto value = clients[customer].toObject();
+                if (value.value("BusinessID").toString() != business_id) continue;
+                auto prices = value.value("StockPrices").toObject();
+                prices.remove(id); value["StockPrices"] = prices; clients[customer] = value;
+            }
+        }
+        clear_invoice(); // Invalidates any staged export using the removed record.
+        return;
+    }
+    throw std::invalid_argument("This record is no longer available for this business.");
+}
+
 QJsonObject OfflineInvoiceSession::items(const QString& business_id) const {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::offline(), "OfflineInvoiceSession.items");
     return {{"BusinessID", business_id},
