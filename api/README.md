@@ -91,3 +91,23 @@ Existing records remain editable without guessing first/last-name or address par
 
 Deploy the backend with `CustomerDetails` support before distributing the updated
 desktop; older servers do not persist this additional metadata.
+
+## Record deletion
+
+`POST /client/delete` and `POST /stock/delete` require a bearer session and
+`{BusinessID, _id}`. Both IDs must be MongoDB ObjectIDs. The business must belong
+to the signed-in user and the record must belong to that business. Success returns
+`{ok: true}`; unavailable or foreign records return 404, invalid input returns 400,
+missing sessions return 401, and database failures return 503. No business or
+invoice deletion endpoint exists.
+
+Deletion removes the record and its business ID-array reference in a MongoDB
+transaction. Stock deletion also removes customer price overrides for that item.
+A replica set is required, as for invoice completion. Existing invoice snapshots
+are retained. Customers needed by invoices with missing or empty snapshots cannot
+be deleted (400), preserving legacy PDF exports. The desktop asks for confirmation,
+keeps rows on failure, and refreshes after success. Demo deletion uses in-memory
+records with the same business scoping and keeps invoice history.
+
+See [authentication.md](authentication.md#password-changes) for password changes.
+Deploy the matching backend before distributing the desktop update.

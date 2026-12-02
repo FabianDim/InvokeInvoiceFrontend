@@ -26,6 +26,7 @@ class ManagementForm : public QWidget {
     ManagementForm(const Domain::Records::RecordDefinition& definition, const QJsonObject& record, QWidget* parent = nullptr);
 
   signals:
+    void password_change_requested(const QString& current_password, const QString& new_password);
     void navigate_to(Page page);
     void submit_resource(const QString& resource, const QJsonDocument& data);
 

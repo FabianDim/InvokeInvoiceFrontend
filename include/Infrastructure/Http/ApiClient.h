@@ -37,6 +37,8 @@ class ApiClient : public QObject {
     void get_business_list();
     void save_invoice_settings(const QJsonObject& settings);
     void get_stock_list();
+    void change_password(const QString& current_password, const QString& new_password);
+    void delete_record(const QString& resource, const QJsonObject& data, quint64 request_id);
     void update_record(const QString& resource, const QJsonObject& data, quint64 request_id);
     void business_selected(const QJsonObject& biz);
     void invoice_details(const QJsonDocument& invoice);
@@ -48,6 +50,10 @@ class ApiClient : public QObject {
     void get_business_items(bool refresh = false);
     void clear_session();
   signals:
+    void password_changed();
+    void password_change_failed(const QString& message);
+    void record_deleted(quint64 request_id);
+    void record_delete_failed(const QString& message, quint64 request_id);
     void record_updated(quint64 request_id);
     void record_update_failed(const QString& message, quint64 request_id);
     void invoices_received(const QJsonDocument& records);

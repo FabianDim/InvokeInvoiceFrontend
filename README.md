@@ -116,3 +116,11 @@ GNU GPL v3. See [LICENSE](LICENSE).
 New-account email verification uses Resend on the backend. The desktop prompts for a
 six-digit code and supports resending and resuming verification after login. See
 [the authentication API](api/authentication.md) for expiry, limits, and rollout.
+
+Account Settings includes current, new and confirmation password fields. Changing
+password signs out all existing sessions. Business records includes confirmed
+customer and stock deletion; businesses cannot be deleted. Saved invoice history
+is retained, and customers required by legacy invoices are protected. These features
+require the matching backend deployment. FrontendSession and BusinessSession tests
+cover password validation, HTTP failures/retries, session clearing, deletion
+confirmation, demo isolation, history preservation and stale responses.

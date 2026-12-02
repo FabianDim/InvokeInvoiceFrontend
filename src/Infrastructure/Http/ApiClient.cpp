@@ -1054,3 +1054,61 @@ void Infrastructure::Http::ApiClient::update_record(const QString& resource, con
             failed(response.value("error").toString("Could not save record. Please try again."));
     });
 }
+
+void ApiClient::change_password(const QString& current_password, const QString& new_password) {
+    if (offline_ || session_token_.isEmpty()) { emit password_change_failed("Sign in to change your password."); return; }
+    if (current_password.isEmpty() || current_password.toUtf8().size() > 72 || current_password.contains(QChar(0)) ||
+        new_password.toUcs4().size() < 12 || new_password.toUtf8().size() > 72 || new_password.contains(QChar(0)) || new_password == current_password) {
+        emit password_change_failed("Use a different new password of at least 12 characters and at most 72 UTF-8 bytes."); return;
+    }
+    auto url = baseUrl_; url.setPath("/auth/change-password");
+    auto request = make_request(url);
+    request.setTransferTimeout(30000);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    const auto session = session_generation_;
+    auto* reply = networkManager_->post(request, QJsonDocument(QJsonObject{{"currentPassword", current_password}, {"newPassword", new_password}}).toJson(QJsonDocument::Compact));
+    Infrastructure::Logging::traceReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, session]() {
+        reply->deleteLater();
+        if (session != session_generation_) return;
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() == QNetworkReply::NoError && response.value("ok").toBool()) {
+            clear_session();
+            emit password_changed();
+        } else emit password_change_failed(response.value("error").toString("Could not change password. Please try again."));
+    });
+}
+
+void ApiClient::delete_record(const QString& resource, const QJsonObject& data, quint64 request_id) {
+    const auto failed = [this, request_id](const QString& message) { emit record_delete_failed(message, request_id); };
+    const auto business = current_business_id_;
+    if ((resource != "client" && resource != "stock") || business.isEmpty() ||
+        data.value("BusinessID").toString() != business || data.value("_id").toString().isEmpty()) {
+        failed("Choose a customer or stock item from the selected business."); return;
+    }
+    const auto saved = [this, request_id]() {
+        reset_invoice();
+        invalidate_business_items();
+        emit record_deleted(request_id);
+    };
+    if (offline_) {
+        try { offline_session_.delete_record(business, resource, data.value("_id").toString()); saved(); }
+        catch (const std::exception& error) { failed(QString::fromUtf8(error.what())); }
+        return;
+    }
+    const auto session = session_generation_;
+    auto url = baseUrl_; url.setPath("/" + resource + "/delete");
+    auto request = make_request(url);
+    request.setTransferTimeout(30000);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    const QJsonObject identity{{"_id", data.value("_id")}, {"BusinessID", business}};
+    auto* reply = networkManager_->post(request, QJsonDocument(identity).toJson(QJsonDocument::Compact));
+    Infrastructure::Logging::traceReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [=, this]() {
+        reply->deleteLater();
+        if (session != session_generation_ || business != current_business_id_) return;
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() == QNetworkReply::NoError && response.value("ok").toBool()) saved();
+        else failed(response.value("error").toString("Could not delete record. Please try again."));
+    });
+}

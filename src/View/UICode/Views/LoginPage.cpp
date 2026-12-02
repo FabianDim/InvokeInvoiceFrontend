@@ -42,7 +42,7 @@ void LoginPage::createPageLayout() {
     email_input_->setPlaceholderText("you@example.com");
     password_input_->setPlaceholderText("Your password");
     password_input_->setEchoMode(QLineEdit::Password);
-    password_input_->setMaxLength(30);
+    password_input_->setMaxLength(72);
 
     connect(login_button_, &QPushButton::clicked, this, &LoginPage::on_login_clicked);
 
