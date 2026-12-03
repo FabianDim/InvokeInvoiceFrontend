@@ -12,6 +12,8 @@ AppController::AppController(App::Views::MainWindow* main,
                              Infrastructure::Http::ApiClient* api,
                              QObject* parent)
     : QObject(parent), main_(main), accountManager_(accountManager), api_(api) {
+    connect(main_->dashboard_page(), &App::Views::Dashboard::account_plan_requested, api_, &Infrastructure::Http::ApiClient::get_account_plan);
+    connect(api_, &Infrastructure::Http::ApiClient::account_plan_received, main_->dashboard_page(), &App::Views::Dashboard::set_account_plan);
     connect(api_, &Infrastructure::Http::ApiClient::business_created, main_->dashboard_page(), &App::Views::Dashboard::select_after_loading);
     connect(api_, &Infrastructure::Http::ApiClient::business_list_loading, this, [this]() { main_->dashboard_page()->set_loading(true); });
     connect(api_, &Infrastructure::Http::ApiClient::business_list_failed, main_->dashboard_page(), &App::Views::Dashboard::set_error);

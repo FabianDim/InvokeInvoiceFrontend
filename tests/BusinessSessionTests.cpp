@@ -86,6 +86,9 @@ struct RecordingServer {
     bool invalid_items = false;
     bool fail_items = false;
     bool fail_saves = false;
+    QString account_plan = "free";
+    bool fail_plan = false;
+    QList<QByteArray> plan_authorizations;
     QByteArray pdf_body = "%PDF-1.4\ntransport test fixture\n%%EOF\n";
     QByteArray pdf_type = "application/pdf";
     int pdf_status = 200;
@@ -94,6 +97,11 @@ struct RecordingServer {
     QList<QJsonDocument> pdf_payloads;
 
     bool start() {
+        http.route("/account/plan", QHttpServerRequest::Method::Get, [this](const QHttpServerRequest& request) {
+            plan_authorizations.append(request.value("Authorization"));
+            return fail_plan ? QHttpServerResponse(QHttpServerResponder::StatusCode::ServiceUnavailable)
+                             : QHttpServerResponse(QJsonObject{{"plan", account_plan}});
+        });
         http.route("/demo/invoices/pdf", QHttpServerRequest::Method::Post, [this](const QHttpServerRequest& request) {
             ++pdf_requests;
             pdf_payloads.append(QJsonDocument::fromJson(request.body()));
@@ -151,14 +159,102 @@ class BusinessSessionTests : public QObject {
     void subscription_banner_links_to_pricing_and_can_be_dismissed() {
         TestAccountManager account;
         App::Views::MainWindow window(account);
-        auto* banner = window.findChild<QFrame*>("subscription_banner");
+        auto* dashboard = window.dashboard_page();
+        auto* banner = window.findChild<QWidget*>("subscription_banner");
         auto* compare = window.findChild<QPushButton*>("compare_plans_button");
         auto* dismiss = window.findChild<QPushButton*>("dismiss_subscription_banner");
         QVERIFY(banner); QVERIFY(compare); QVERIFY(dismiss);
         QCOMPARE(compare->property("destination").toUrl(), QUrl("https://invokesystems.app/pricing/"));
+        QVERIFY(banner->isHidden());
+        account.logged_in = true;
+        window.show_page(dashboard);
+        dashboard->set_account_plan("free");
         QVERIFY(!banner->isHidden());
         dismiss->click();
         QVERIFY(banner->isHidden());
+        dashboard->set_account_plan("free");
+        QVERIFY(banner->isHidden());
+        dashboard->set_logged_in(false);
+        dashboard->set_logged_in(true);
+        dashboard->set_account_plan("free");
+        QVERIFY(!banner->isHidden());
+        for (const auto& plan : {"basic", "executive", "paid", "", "unknown"}) {
+            dashboard->set_account_plan(plan);
+            QVERIFY(banner->isHidden());
+        }
+        dashboard->set_account_plan("free");
+        dashboard->set_offline(true);
+        QVERIFY(banner->isHidden());
+    }
+
+    void subscription_banner_stays_in_dashboard_viewport() {
+        TestAccountManager account;
+        account.logged_in = true;
+        App::Views::MainWindow window(account);
+        auto* dashboard = window.dashboard_page();
+        window.show_page(dashboard);
+        dashboard->populate_business_list(business_list());
+        dashboard->set_account_plan("free");
+        window.show();
+        auto* banner = dashboard->findChild<QWidget*>("subscription_banner");
+        auto* text = dashboard->findChild<QLabel*>("subscription_banner_text");
+        auto* compare = dashboard->findChild<QPushButton*>("compare_plans_button");
+        auto* scroll = dashboard->findChild<QScrollArea*>();
+        QVERIFY(banner); QVERIFY(text); QVERIFY(compare); QVERIFY(scroll);
+        for (const auto size : {QSize(800, 600), QSize(1280, 720)}) {
+            window.resize(size);
+            QTest::qWait(30);
+            QCOMPARE(window.size(), size);
+            QVERIFY(banner->isVisible());
+            const QRect bounds(banner->mapTo(&window, QPoint{}), banner->size());
+            QVERIFY(window.rect().contains(bounds));
+            QVERIFY(banner->height() < 90);
+            QVERIFY(scroll->mapTo(dashboard, QPoint{}).y() >= banner->geometry().bottom());
+            const auto position = banner->mapTo(&window, QPoint{});
+            scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+            QCoreApplication::processEvents();
+            QCOMPARE(banner->mapTo(&window, QPoint{}), position);
+            QCOMPARE(text->font().family(), compare->font().family());
+            QCOMPARE(text->palette().color(QPalette::WindowText), QColor("#395541"));
+            QVERIFY(window.grab().save(QString("dashboard-free-banner-%1.png").arg(size.width())));
+        }
+        window.show_page(window.account_settings_page());
+        QVERIFY(!banner->isVisible());
+        window.show_page(dashboard);
+        QVERIFY(banner->isVisible());
+    }
+
+    void account_plan_banner_uses_authenticated_current_session() {
+        RecordingServer server;
+        QVERIFY(server.start());
+        TestAccountManager account;
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        window.show();
+        auto* banner = window.dashboard_page()->findChild<QWidget*>("subscription_banner");
+        QSignalSpy plans(&api, &ApiClient::account_plan_received);
+        api.do_login("test@example.invalid", "test-password", false);
+        QTRY_VERIFY(banner->isVisible());
+        QVERIFY(!server.plan_authorizations.isEmpty());
+        QCOMPARE(server.plan_authorizations.last(), QByteArray("Bearer recording-session"));
+        server.account_plan = "executive";
+        api.get_account_plan();
+        QTRY_VERIFY(banner->isHidden());
+        server.account_plan = "free";
+        api.get_account_plan();
+        QTRY_VERIFY(banner->isVisible());
+        server.fail_plan = true;
+        api.get_account_plan();
+        QTRY_VERIFY(banner->isHidden());
+        server.fail_plan = false;
+        plans.clear();
+        api.get_account_plan();
+        api.clear_session();
+        QTest::qWait(100);
+        QVERIFY(banner->isHidden());
+        QCOMPARE(plans.size(), 1);
+        QVERIFY(plans.first().first().toString().isEmpty());
     }
 
     void stock_product_id_create_edit_clear_and_legacy_update() {

@@ -68,6 +68,25 @@ ApiClient::ApiClient(const QUrl& baseUrl, Invoke::Domain::Accounts::IAccountMana
     });
 }
 
+void ApiClient::get_account_plan() {
+    const auto generation = ++account_plan_generation_;
+    if (offline_ || session_token_.isEmpty()) {
+        emit account_plan_received(QString{});
+        return;
+    }
+    const auto session = session_generation_;
+    auto url = baseUrl_;
+    url.setPath("/account/plan");
+    auto* reply = networkManager_->get(make_request(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, session] {
+        reply->deleteLater();
+        if (generation != account_plan_generation_ || session != session_generation_) return;
+        const auto data = QJsonDocument::fromJson(reply->readAll()).object();
+        // An unavailable/unknown plan hides the announcement without interrupting work.
+        emit account_plan_received(reply->error() == QNetworkReply::NoError ? data.value("plan").toString() : QString{});
+    });
+}
+
 QNetworkRequest ApiClient::make_request(const QUrl& url) const {
     QNetworkRequest request(url);
     request.setRawHeader("X-Request-ID", Infrastructure::Logging::newRequestId());
@@ -170,6 +189,8 @@ void ApiClient::set_offline(bool offline) {
 }
 
 void ApiClient::clear_session() {
+    ++account_plan_generation_;
+    emit account_plan_received(QString{});
     demo_pdf_busy_ = false;
     demo_pdf_deadline_ = QDeadlineTimer(0);
     ++invoice_list_generation_;

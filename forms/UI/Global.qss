@@ -16,6 +16,13 @@ QLabel[role="cardDetail"] { color: #647469; font-size: 12px; }
 QLabel[role="body"] { color: #647469; font-size: 13px; font-weight: 400; }
 QLabel[role="field"], QLabel#form_label { color: #46594e; font-size: 13px; font-weight: 600; }
 QLabel[role="status"] { color: #94601f; font-size: 13px; }
+QFrame#subscription_banner_card { background: #eaf0df; border: 1px solid #d4dfc5; border-radius: 10px; }
+QLabel[role="planAnnouncement"] { color: #395541; font-size: 13px; font-weight: 400; }
+QPushButton#compare_plans_button { background: transparent; color: #284b3b; border-color: transparent; padding: 4px 10px; font-size: 13px; }
+QPushButton#dismiss_subscription_banner { background: transparent; color: #526a51; border-color: transparent; padding: 4px 0; font-size: 18px; font-weight: 400; }
+QPushButton#compare_plans_button:hover, QPushButton#dismiss_subscription_banner:hover { background: #dce8cc; }
+QPushButton#compare_plans_button:focus { border: 2px solid #668346; padding: 3px 9px; }
+QPushButton#dismiss_subscription_banner:focus { border: 2px solid #668346; padding: 3px 0; }
 QPushButton { min-height: 24px; max-height: 24px; padding: 8px 16px; border: 1px solid #ced5c8; border-radius: 8px; background-color: #fffefa; color: #24372f; font-size: 14px; font-weight: 600; outline: none; }
 QPushButton[controlSize="dashboard"] { min-height: 24px; max-height: 24px; text-align: left; }
 QPushButton[role="primary"] { background-color: #284b3b; border-color: #284b3b; color: #ffffff; }
