@@ -22,12 +22,17 @@ class Dashboard : public QWidget {
     void set_logged_in(bool logged_in);
 
   public slots:
+    void set_account_plan(const QString& plan);
     void select_after_loading(const QString& id) { pending_business_id_ = id; }
     void set_loading(bool loading);
     void set_error(const QString& message);
     void populate_business_list(const QJsonDocument& list);
 
   private:
+    QWidget* subscription_banner_ = nullptr;
+    bool free_plan_ = false;
+    bool banner_dismissed_ = false;
+    void update_subscription_banner();
     QString pending_business_id_;
     bool offline_ = false;
     bool logged_in_ = false;
@@ -48,9 +53,13 @@ class Dashboard : public QWidget {
     QPushButton* default_invoice_settings_button;
 
   signals:
+    void account_plan_requested();
     void dash_navigation(Page page);
     void business_chosen(const QJsonObject& business);
     void retry_businesses();
+  protected:
+    void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
 };
 } // namespace Views
 } // namespace App

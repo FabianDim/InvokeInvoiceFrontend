@@ -4,6 +4,8 @@
 #include <QLabel>
 #include <QGridLayout>
 #include <QSignalBlocker>
+#include <QDesktopServices>
+#include <QShowEvent>
 #include "View/UiStyle.h"
 
 using namespace App::Views;
@@ -16,6 +18,50 @@ App::Views::Dashboard::Dashboard(QWidget* parent) : QWidget(parent) {
 
 void App::Views::Dashboard::create_page_layout() {
     auto* content = UiStyle::page_content(this, 920, false);
+    // Reserve space above the dashboard scroll area; never overlay its controls.
+    auto* banner_row = new QWidget(this);
+    banner_row->setObjectName("subscription_banner");
+    subscription_banner_ = banner_row;
+    auto* banner_outer = new QHBoxLayout(banner_row);
+    banner_outer->setContentsMargins(28, 10, 28, 0);
+    banner_outer->addStretch();
+    auto* banner_card = new QFrame(banner_row);
+    banner_card->setObjectName("subscription_banner_card");
+    banner_card->setMaximumWidth(920);
+    auto* banner_layout = new QHBoxLayout(banner_card);
+    banner_layout->setContentsMargins(14, 8, 10, 8);
+    banner_layout->setSpacing(10);
+    auto* text = UiStyle::label("On Free. More room when you need it.", banner_card, "planAnnouncement");
+    text->setObjectName("subscription_banner_text");
+    text->setWordWrap(true);
+    auto text_policy = text->sizePolicy();
+    text_policy.setHorizontalPolicy(QSizePolicy::Ignored);
+    text->setSizePolicy(text_policy);
+    auto* compare = new QPushButton("Explore plans", banner_card);
+    compare->setObjectName("compare_plans_button");
+    compare->setProperty("destination", QUrl("https://invokesystems.app/pricing/"));
+    UiStyle::button(compare);
+    compare->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    connect(compare, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl("https://invokesystems.app/pricing/"));
+    });
+    auto* dismiss = new QPushButton(QString::fromUtf8("\xc3\x97"), banner_card);
+    dismiss->setObjectName("dismiss_subscription_banner");
+    dismiss->setAccessibleName("Dismiss plan announcement");
+    dismiss->setToolTip("Dismiss plan announcement");
+    UiStyle::button(dismiss);
+    dismiss->setFixedWidth(32);
+    connect(dismiss, &QPushButton::clicked, this, [this] {
+        banner_dismissed_ = true;
+        update_subscription_banner();
+    });
+    banner_layout->addWidget(text, 1);
+    banner_layout->addWidget(compare);
+    banner_layout->addWidget(dismiss);
+    banner_outer->addWidget(banner_card, 1);
+    banner_outer->addStretch();
+    qobject_cast<QVBoxLayout*>(this->layout())->insertWidget(0, banner_row);
+    banner_row->hide();
     button_group_ = new QButtonGroup(this);
 
     button_group_->setObjectName("dashboard_button_group");
@@ -135,6 +181,8 @@ void Dashboard::button_connections() {
 
 void Dashboard::set_offline(bool offline) {
     offline_ = offline;
+    if (offline) free_plan_ = false;
+    update_subscription_banner();
     default_invoice_settings_button->setVisible(has_business());
     account_button->setVisible(!offline);
     findChild<QFrame*>("account_action_card")->setVisible(!offline);
@@ -149,7 +197,33 @@ void Dashboard::set_offline(bool offline) {
 
 void Dashboard::set_logged_in(bool logged_in) {
     logged_in_ = logged_in;
+    if (!logged_in) {
+        free_plan_ = false;
+        banner_dismissed_ = false;
+    }
+    update_subscription_banner();
     default_invoice_settings_button->setVisible(has_business());
+}
+
+void Dashboard::set_account_plan(const QString& plan) {
+    free_plan_ = plan == "free";
+    update_subscription_banner();
+}
+
+void Dashboard::update_subscription_banner() {
+    subscription_banner_->setVisible(logged_in_ && !offline_ && free_plan_ && !banner_dismissed_);
+}
+
+void Dashboard::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (logged_in_ && !offline_) emit account_plan_requested();
+}
+
+void Dashboard::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    // Recheck after returning from hosted checkout in the browser.
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && isVisible() && logged_in_ && !offline_)
+        emit account_plan_requested();
 }
 
 bool Dashboard::has_business() const {
