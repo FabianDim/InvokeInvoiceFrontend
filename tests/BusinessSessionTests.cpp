@@ -148,6 +148,18 @@ class BusinessSessionTests : public QObject {
     Q_OBJECT
     QTemporaryDir settings_directory_;
   private slots:
+    void subscription_banner_links_to_pricing_and_can_be_dismissed() {
+        TestAccountManager account;
+        App::Views::MainWindow window(account);
+        auto* banner = window.findChild<QFrame*>("subscription_banner");
+        auto* compare = window.findChild<QPushButton*>("compare_plans_button");
+        auto* dismiss = window.findChild<QPushButton*>("dismiss_subscription_banner");
+        QVERIFY(banner); QVERIFY(compare); QVERIFY(dismiss);
+        QCOMPARE(compare->property("destination").toUrl(), QUrl("https://invokesystems.app/pricing/"));
+        QVERIFY(!banner->isHidden());
+        dismiss->click();
+        QVERIFY(banner->isHidden());
+    }
 
     void stock_product_id_create_edit_clear_and_legacy_update() {
         const auto& definition = Domain::Records::RecordDefinition::for_resource("stock");
