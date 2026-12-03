@@ -14,6 +14,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTimer>
+#include <QDesktopServices>
 #include "View/UiStyle.h"
 #include "View/BrandLogo.h"
 #include "Infrastructure/Enums/RouteEnums.h"
@@ -37,6 +38,28 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     brand_layout->addStretch();
     brand_layout->addWidget(UiStyle::label("INVOICE WORKSPACE", brand_bar, "brandCaption"));
     vbox->addWidget(brand_bar);
+
+    auto* plan_banner = new QFrame(central);
+    plan_banner->setObjectName("subscription_banner");
+    auto* plan_layout = new QHBoxLayout(plan_banner);
+    plan_layout->setContentsMargins(28, 10, 28, 10);
+    auto* plan_text = UiStyle::label("More room for your business. Explore Free, Basic and Executive plans.", plan_banner, "status");
+    plan_text->setWordWrap(true);
+    auto* plans = new QPushButton("Compare plans", plan_banner);
+    plans->setObjectName("compare_plans_button");
+    plans->setProperty("destination", QUrl("https://invokesystems.app/pricing/"));
+    UiStyle::button(plans);
+    connect(plans, &QPushButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl("https://invokesystems.app/pricing/"));
+    });
+    auto* dismiss = new QPushButton("Dismiss", plan_banner);
+    dismiss->setObjectName("dismiss_subscription_banner");
+    dismiss->setAccessibleName("Dismiss plan announcement");
+    connect(dismiss, &QPushButton::clicked, plan_banner, &QWidget::hide);
+    plan_layout->addWidget(plan_text, 1);
+    plan_layout->addWidget(plans);
+    plan_layout->addWidget(dismiss);
+    vbox->addWidget(plan_banner);
 
     offline_banner_ = new QWidget(central);
     offline_banner_->setObjectName("offline_banner");
