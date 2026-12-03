@@ -26,6 +26,7 @@ class ApiClient : public QObject {
     }
 
   public slots:
+    void get_account_plan();
     void get_invoices(int offset = 0);
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
@@ -50,6 +51,7 @@ class ApiClient : public QObject {
     void get_business_items(bool refresh = false);
     void clear_session();
   signals:
+    void account_plan_received(const QString& plan);
     void password_changed();
     void password_change_failed(const QString& message);
     void record_deleted(quint64 request_id);
@@ -122,6 +124,7 @@ class ApiClient : public QObject {
     QPointer<QNetworkReply> business_items_reply_;
     quint64 business_items_generation_ = 0;
     quint64 session_generation_ = 0;
+    quint64 account_plan_generation_ = 0;
     void post_resource(const QString& resource,
                        const QJsonDocument& data,
                        const QJsonDocument& invoice_item = {},
