@@ -30,6 +30,8 @@ complete verification; users of those versions must upgrade for new signups.
 
 ## Password changes
 
+For forgotten passwords, open `https://invokesystems.app/reset-password/` from the sign-in screen. The website requests a 15-minute, single-use email link using `POST /auth/request-password-reset` with `{email}` and completes recovery using `POST /auth/reset-password` with `{token, newPassword}`. No session is created; all existing sessions are revoked and the user signs in again. The app never receives or stores the reset token. The same 12-character/72-byte password policy described below applies. Unknown, unverified and rate-limited accounts receive a generic request response.
+
 `POST /auth/change-password` requires a bearer session and JSON strings
 `{currentPassword, newPassword}`. It verifies the current password against the
 signed-in account. Passwords are never trimmed. The new password must differ,
