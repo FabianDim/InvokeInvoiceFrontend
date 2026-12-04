@@ -78,6 +78,7 @@ void LoginPage::createPageLayout() {
     auto* forgot = new QPushButton("Forgot your password?", remember_me_layout_);
     forgot->setObjectName("forgot_password_button");
     UiStyle::button(forgot, "link");
+    forgot->setProperty("controlSize", "link");
     forgot->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     remember->addWidget(forgot);
     connect(forgot, &QPushButton::clicked, this, []() {
