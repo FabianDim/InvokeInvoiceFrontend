@@ -37,6 +37,10 @@ QPushButton[role="accent"]:pressed { background-color: #c4df75; }
 QPushButton:focus { border: 2px solid #668346; padding: 7px 15px; }
 QPushButton[role="primary"]:focus { border-color: #d5ef85; }
 QPushButton:disabled { background-color: #eceee6; border-color: #e0e4d8; color: #7c8778; }
+QPushButton[role="link"] { background: transparent; color: #284b3b; border: 1px solid transparent; padding: 2px 4px; font-size: 13px; font-weight: 400; text-decoration: underline; }
+QPushButton[role="link"]:hover { color: #35634d; background: #eaf0e2; }
+QPushButton[role="link"]:focus { border: 2px solid #668346; padding: 1px 3px; }
+QPushButton[role="link"]:pressed { background: #d8e3cf; }
 QLineEdit, QComboBox, QDateEdit, QSpinBox, QDoubleSpinBox { min-height: 24px; max-height: 24px; padding: 8px 10px; border: 1px solid #ccd5c6; border-radius: 7px; background-color: #f8f9f3; color: #24372f; selection-background-color: #d5ef85; selection-color: #20362e; }
 QLineEdit:hover, QComboBox:hover, QDateEdit:hover { border-color: #9aac8e; }
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: #64834c; background-color: #ffffff; }
