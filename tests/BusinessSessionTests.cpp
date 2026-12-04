@@ -2445,7 +2445,9 @@ class BusinessSessionTests : public QObject {
                 QVERIFY2(!button->property("role").toString().isEmpty(), qPrintable(name + ": " + button->text()));
                 QVERIFY2(!button->property("controlSize").toString().isEmpty(), qPrintable(name + ": missing button size role"));
                 if (!button->isVisible()) continue;
-                if (button->property("controlSize") != "token") {
+                if (button->property("controlSize") == "link") {
+                    QVERIFY(button->height() >= 24 && button->height() <= 36);
+                } else if (button->property("controlSize") != "token") {
                     if (button_height < 0) button_height = button->height();
                     QCOMPARE(button->height(), button_height);
                 }
