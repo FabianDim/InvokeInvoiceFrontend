@@ -74,6 +74,15 @@ void LoginPage::createPageLayout() {
     auto* remember = new QHBoxLayout(remember_me_layout_);
     remember->setContentsMargins(0, 0, 0, 0);
     remember->addWidget(remember_me_);
+    remember->addStretch();
+    auto* forgot = new QPushButton("Forgot your password?", remember_me_layout_);
+    forgot->setObjectName("forgot_password_button");
+    UiStyle::button(forgot, "link");
+    forgot->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    remember->addWidget(forgot);
+    connect(forgot, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl("https://invokesystems.app/reset-password/"));
+    });
 
     inner_layout_->addWidget(UiStyle::label("YOUR BUSINESS, IN GOOD ORDER", parent_widget_, "eyebrow"));
     inner_layout_->addWidget(title);
@@ -81,13 +90,6 @@ void LoginPage::createPageLayout() {
     inner_layout_->addWidget(form_layout_);
     inner_layout_->addWidget(remember_me_layout_);
     inner_layout_->addWidget(button_layout_);
-    auto* forgot = new QPushButton("Forgot your password?", parent_widget_);
-    forgot->setObjectName("forgot_password_button");
-    UiStyle::button(forgot);
-    inner_layout_->addWidget(forgot);
-    connect(forgot, &QPushButton::clicked, this, []() {
-        QDesktopServices::openUrl(QUrl("https://invokesystems.app/reset-password/"));
-    });
     auto* offline = new QPushButton("Try a demo invoice", this);
     offline->setObjectName("offline_invoice_button");
     UiStyle::button(offline);
