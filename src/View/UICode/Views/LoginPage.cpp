@@ -3,6 +3,8 @@
 #include <QDebug>
 #include <QFormLayout>
 #include <QLabel>
+#include <QDesktopServices>
+#include <QUrl>
 #include "View/UiStyle.h"
 using namespace App::Views;
 
@@ -79,6 +81,13 @@ void LoginPage::createPageLayout() {
     inner_layout_->addWidget(form_layout_);
     inner_layout_->addWidget(remember_me_layout_);
     inner_layout_->addWidget(button_layout_);
+    auto* forgot = new QPushButton("Forgot your password?", parent_widget_);
+    forgot->setObjectName("forgot_password_button");
+    UiStyle::button(forgot);
+    inner_layout_->addWidget(forgot);
+    connect(forgot, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl("https://invokesystems.app/reset-password/"));
+    });
     auto* offline = new QPushButton("Try a demo invoice", this);
     offline->setObjectName("offline_invoice_button");
     UiStyle::button(offline);
