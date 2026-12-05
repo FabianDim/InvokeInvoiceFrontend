@@ -13,7 +13,11 @@
     "/demo/invoices/pdf": {
       "post": {
         "operationId": "renderDemoInvoice",
-        "security": [],
+        "security": [
+          {
+            "demoSession": []
+          }
+        ],
         "parameters": [
           {
             "in": "header",
@@ -39,7 +43,8 @@
                   "Paid",
                   "Business",
                   "Client",
-                  "Items"
+                  "Items",
+                  "DemoSessionId"
                 ],
                 "properties": {
                   "Version": {
@@ -191,6 +196,11 @@
                         }
                       }
                     }
+                  },
+                  "DemoSessionId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "sessionId returned by POST /demo/session; must match the token."
                   }
                 }
               },
@@ -341,8 +351,157 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, revoked or expired demo session (demo_expired)."
+          },
+          "403": {
+            "description": "Invoice belongs to another demo session."
           }
         }
+      }
+    },
+    "/demo/session": {
+      "post": {
+        "operationId": "startDemoSession",
+        "security": [],
+        "description": "Starts an empty demo; does not accept tokens, timestamps, saved records or resume parameters. Rate limited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-owned demo timestamps. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sessionId",
+                    "createdAt",
+                    "expiresAt",
+                    "remainingSeconds",
+                    "token"
+                  ],
+                  "properties": {
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "remainingSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 21600
+                    },
+                    "token": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected empty JSON object."
+          },
+          "429": {
+            "description": "Creation quota exceeded; Retry-After header."
+          },
+          "503": {
+            "description": "Session capacity unavailable."
+          }
+        }
+      },
+      "get": {
+        "operationId": "validateDemoSession",
+        "security": [
+          {
+            "demoSession": []
+          }
+        ],
+        "description": "Checks the original fixed deadline without renewing it.",
+        "responses": {
+          "200": {
+            "description": "Server-owned demo timestamps. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sessionId",
+                    "createdAt",
+                    "expiresAt",
+                    "remainingSeconds"
+                  ],
+                  "properties": {
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "remainingSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 21600
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired demo session."
+          }
+        }
+      }
+    },
+    "/demo/logout": {
+      "post": {
+        "operationId": "endDemoSession",
+        "security": [
+          {
+            "demoSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked; Cache-Control: no-store."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "demoSession": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Demo-Session",
+        "description": "Random in-memory demo token. Absolute six-hour expiry; activity never renews it."
       }
     }
   }
