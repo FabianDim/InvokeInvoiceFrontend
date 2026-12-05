@@ -1,3 +1,4 @@
+#include <QColorDialog>
 #include "Infrastructure/Logging/Logging.h"
 #include "View/UICode/Views/NewInvoiceCreation.h"
 #include "View/UiStyle.h"
@@ -88,7 +89,7 @@ void InvoiceDetailsInput::create_page_layout() {
             input = edit;
         } else if (field.type == FormField::Type::ComboBox) {
             auto* combo = new QComboBox(content);
-            combo->addItem("PEECE");
+            combo->addItems({"PEECE", "Accent", "Ledger"});
             input = combo;
         } else if (field.type == FormField::Type::DateEdit) {
             auto* date = new QDateEdit(QDate::currentDate(), content);
@@ -125,6 +126,27 @@ void InvoiceDetailsInput::create_page_layout() {
         }
         ++row;
     }
+    auto* theme = qobject_cast<QComboBox*>(base_invoice_form_fields_.value("invoice_theme"));
+    auto* accent_label = UiStyle::field_label("Top band colour", content);
+    accent_button_ = new QPushButton(accent_color_, content);
+    accent_button_->setObjectName("invoice_accent");
+    accent_label->setBuddy(accent_button_);
+    UiStyle::button(accent_button_);
+    form->addWidget(accent_label, row, 0);
+    form->addWidget(accent_button_, row++, 1);
+    accent_label->hide();
+    accent_button_->hide();
+    connect(theme, &QComboBox::currentTextChanged, this, [this, accent_label](const QString& name) {
+        accent_label->setVisible(name == "Accent");
+        accent_button_->setVisible(name == "Accent");
+    });
+    connect(accent_button_, &QPushButton::clicked, this, [this]() {
+        const auto color = QColorDialog::getColor(QColor(accent_color_), this, "Choose top band colour");
+        if (color.isValid()) {
+            accent_color_ = color.name();
+            accent_button_->setText(accent_color_);
+        }
+    });
     auto* payment_terms = UiStyle::label("", content);
     payment_terms->setObjectName("invoice_payment_terms");
     form->addWidget(UiStyle::field_label("Payment terms", content), row, 0);
@@ -166,6 +188,7 @@ void InvoiceDetailsInput::create_page_layout() {
                                                            {"invoice_number", ""},
                                                            {"invoice_prefix", text("invoice_prefix")},
                                                            {"invoice_theme", theme},
+                                                           {"invoice_accent", accent_color_},
                                                            {"file_name", text("invoice_file_name")},
                                                            {"file_dir", text("invoice_file_dir")},
                                                            {"date_created", date("date_created")},
@@ -270,6 +293,8 @@ void InvoiceDetailsInput::set_client_error(const QString& message) {
 
 void InvoiceDetailsInput::reset_form(bool clear_business) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "InvoiceDetailsInput.reset_form");
+    accent_color_ = "#d95a18";
+    accent_button_->setText(accent_color_);
     for (auto* field : base_invoice_form_fields_) {
         if (auto* paid = qobject_cast<QCheckBox*>(field)) paid->setChecked(false);
         if (auto* edit = qobject_cast<QLineEdit*>(field))
