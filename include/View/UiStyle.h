@@ -130,8 +130,19 @@ inline void message(QLabel* widget, const QString& text) {
     widget->setVisible(!text.isEmpty());
 }
 
-inline QLabel* field_label(const QString& text, QWidget* parent) {
+inline QLabel* input_label(const QString& text, QWidget* parent, bool required = false) {
     auto* widget = label(text, parent);
+    widget->setProperty("required", required);
+    widget->setAccessibleName(text + (required ? " (required)" : ""));
+    if (required) {
+        widget->setTextFormat(Qt::RichText);
+        widget->setText(text.toHtmlEscaped() + "&nbsp;<span style=\"color:#b42318\">*</span>");
+    }
+    return widget;
+}
+
+inline QLabel* field_label(const QString& text, QWidget* parent, bool required = false) {
+    auto* widget = input_label(text, parent, required);
     widget->setFixedWidth(field_label_width);
     widget->setWordWrap(true);
     return widget;

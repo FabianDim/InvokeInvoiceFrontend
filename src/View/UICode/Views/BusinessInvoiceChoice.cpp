@@ -16,7 +16,7 @@ void BusinessInvoiceChoice::create_form_layout() {
     main_form_layout->setColumnStretch(1, 1);
     main_form_layout->setAlignment(Qt::AlignTop);
 
-    QLabel* business_label = UiStyle::field_label("Choose your business", form_layout_);
+    QLabel* business_label = UiStyle::field_label("Choose your business", form_layout_, true);
 
     business_select = new QComboBox(form_layout_);
     business_label->setObjectName("form_label");

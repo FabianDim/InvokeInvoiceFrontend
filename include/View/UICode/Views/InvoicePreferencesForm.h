@@ -42,8 +42,8 @@ class InvoicePreferencesForm : public QWidget {
             input->setObjectName(field.first);
             input->setProperty("role", "input");
             input->setMaxLength(120);
-            input->setPlaceholderText(field.second + " (optional)");
-            auto* label = UiStyle::label(field.second + " (optional)", this);
+            input->setPlaceholderText(field.second);
+            auto* label = UiStyle::input_label(field.second, this);
             label->setBuddy(input);
             form->addRow(label, input);
             bank_[field.first] = input;
