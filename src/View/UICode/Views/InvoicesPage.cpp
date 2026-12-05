@@ -4,6 +4,9 @@
 #include <QHeaderView>
 #include <QPushButton>
 #include <QLabel>
+#include <QApplication>
+#include <QClipboard>
+#include <QLocale>
 #include <QVBoxLayout>
 #include <QFileDialog>
 #include <QDate>
@@ -59,6 +62,28 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     payment_->setObjectName("invoice_payment"); export_->setObjectName("invoice_export");
     UiStyle::button(payment_); UiStyle::button(export_, "primary");
     actions->addWidget(payment_); actions->addWidget(export_);
+    reminder_ = new QPushButton("Copy payment reminder", content);
+    reminder_->setObjectName("invoice_reminder");
+    reminder_->setToolTip("Copy a message you can review and send to the customer.");
+    UiStyle::button(reminder_);
+    actions->addWidget(reminder_);
+    connect(reminder_, &QPushButton::clicked, this, [this]() {
+        const auto record = selected();
+        const auto number = record.value("InvoiceNumber").toString().trimmed();
+        if (busy_ || number.isEmpty() || record.value("Paid") != QJsonValue(false)) return;
+        const auto customer = record.value("ClientName").toString().simplified();
+        const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
+        QString message = customer.isEmpty() ? QStringLiteral("Hello,") : QStringLiteral("Hello %1,").arg(customer);
+        message += QStringLiteral("\n\nI'm following up on invoice %1").arg(number);
+        if (due.isValid()) {
+            message += (due < QDate::currentDate() ? QStringLiteral(", which was due on %1")
+                                                   : QStringLiteral(", which is due on %1"))
+                           .arg(QLocale().toString(due, QLocale::LongFormat));
+        }
+        message += QStringLiteral(". Could you confirm when we can expect payment? If you've already paid, please let us know.\n\nThank you.");
+        QApplication::clipboard()->setText(message);
+        UiStyle::message(status_, "Reminder copied. Review it before sending.");
+    });
     layout->addWidget(actions);
     status_ = UiStyle::label("", content, "status");
     status_->setObjectName("invoice_records_status");
@@ -179,6 +204,8 @@ void InvoicesPage::update_actions() {
         selection_->setText(QString("Selected invoice: %1\n%2 | %3")
             .arg(record.value("InvoiceNumber").toString(), record.value("ClientName").toString("Customer not recorded"), payment));
     }
+    reminder_->setEnabled(!busy_ && record.value("Paid") == QJsonValue(false) &&
+                          !record.value("InvoiceNumber").toString().trimmed().isEmpty());
     refresh_->setEnabled(!busy_ && !business_id_.isEmpty());
     previous_->setEnabled(!busy_ && offset_ > 0); next_->setEnabled(!busy_ && more_);
     payment_->setEnabled(!busy_ && !record.isEmpty());
