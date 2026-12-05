@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonDocument>
 #include <QJsonObject>
 
 #include <QWidget>
@@ -39,6 +40,8 @@ class InvoiceDetailsInput : public QWidget {
     QLabel* client_status_;
     QPushButton* refresh_clients_;
     QPushButton* next_button_;
+    QString accent_color_ = "#d95a18";
+    QPushButton* accent_button_;
     QString business_id_;
     QJsonObject filename_business_;
     QString payment_terms_ = "COD";

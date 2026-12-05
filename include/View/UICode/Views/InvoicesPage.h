@@ -43,6 +43,7 @@ class InvoicesPage : public QWidget {
     QPushButton* next_;
     QPushButton* payment_;
     QPushButton* export_;
+    QPushButton* reminder_;
     void update_actions();
     void render();
     void request_page(int offset);

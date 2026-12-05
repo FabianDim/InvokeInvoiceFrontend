@@ -19,11 +19,11 @@ jobs:
       VCPKG_DISABLE_METRICS: 1
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
       - name: Select release version
@@ -47,7 +47,7 @@ jobs:
           if ($env:UPDATE_SIGNING_CONFIGURED -ne 'true') {
             throw 'Configure INVOICE_UPDATE_SIGNING_KEY before publishing an update-enabled frontend.'
           }
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ github.workspace }}/.ci-vcpkg-cache
           key: frontend-static-windows-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'triplets/*') }}
@@ -62,7 +62,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./.github/scripts/package-frontend.ps1 -Version $env:APP_VERSION -BuildDirectory out/build/x64-static-release -Static
       - name: Save standalone frontend
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: frontend-windows
           path: |

@@ -1,7 +1,7 @@
 name: Frontend CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, Development]
     types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches: [Development]
@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   tests:
+    if: github.event_name != 'pull_request' || github.base_ref != 'Development' || github.event.pull_request.head.repo.full_name == github.repository
     name: All available tests
     runs-on: windows-2022
     timeout-minutes: 360
@@ -25,32 +26,33 @@ jobs:
       VCPKG_MAX_CONCURRENCY: 2
       VCPKG_DISABLE_METRICS: 1
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Check promotion validation
-        if: github.event_name == 'push' && github.ref == 'refs/heads/Development'
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/Development') || (github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
         run: python -m unittest discover -s tests -p test_promotion_validation.py -v
       - name: Reuse verified Development tests
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/promotion-validation.py verify
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: github.event_name == 'push' && github.ref == 'refs/heads/Development'
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/Development') || (github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
         with:
           arch: x64
-      - uses: actions/cache@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/Development'
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/Development') || (github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
         with:
           path: ${{ github.workspace }}/.ci-vcpkg-cache
           key: frontend-windows-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
           restore-keys: frontend-windows-
       - shell: pwsh
-        if: github.event_name == 'push' && github.ref == 'refs/heads/Development'
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/Development') || (github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
         run: ./.github/scripts/setup-vcpkg.ps1
       - shell: pwsh
-        if: github.event_name == 'push' && github.ref == 'refs/heads/Development'
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/Development') || (github.event_name == 'pull_request' && github.base_ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
         run: |
           New-Item -ItemType Directory -Force test-results | Out-Null
           cmake --preset x64-release
@@ -66,7 +68,7 @@ jobs:
         run: python .github/scripts/promotion-validation.py record
       - name: Save test results
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/Development'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-results
           path: test-results/
