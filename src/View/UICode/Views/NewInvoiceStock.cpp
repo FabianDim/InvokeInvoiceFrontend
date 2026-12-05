@@ -239,9 +239,9 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
     price->setValidator(new QDoubleValidator(0, 1e9, 2, price));
     quantity->setPlaceholderText("Quantity");
     price->setPlaceholderText("Price each");
-    notes->setPlaceholderText("Optional notes");
-    const auto add_field = [this, form](const QString& text, QWidget* edit, int row, int column, int span = 1) {
-        auto* label = UiStyle::label(text, this);
+    notes->setPlaceholderText("Notes");
+    const auto add_field = [this, form](const QString& text, QWidget* edit, int row, int column, int span = 1, bool required = true) {
+        auto* label = UiStyle::input_label(text, this, required);
         label->setBuddy(edit);
         edit->setProperty("role", "input");
         edit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -254,7 +254,7 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
     form->addWidget(name, 1, 1);
     add_field("Invoice quantity", quantity, 2, 0);
     add_field("Price each (excluding GST)", price, 2, 1);
-    add_field("Notes (optional)", notes, 4, 0, 2);
+    add_field("Notes", notes, 4, 0, 2, false);
     save_stock_ = new UiStyle::FormToggle("Save this item to business stock", this);
     save_stock_->setObjectName("save_invoice_stock");
     save_stock_->setProperty("role", "formToggle");
@@ -283,7 +283,7 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
     margin_->setToolTip("Profit as a percentage of the selling price, for your records only. It does not change the invoice price.");
     keywords_ = new QLineEdit(saved_fields_);
     keywords_->setObjectName("new_stock_keywords");
-    keywords_->setPlaceholderText("Optional, comma separated");
+    keywords_->setPlaceholderText("Comma separated");
     product_id_ = new QLineEdit(saved_fields_);
     product_id_->setObjectName("new_stock_product_id");
     product_id_->setMaxLength(100);
@@ -292,8 +292,7 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
         {"Product ID", product_id_}, {"Stock on hand", stock_on_hand_}, {"Margin", margin_}, {"Unit", unit_}, {"Keywords", keywords_}};
     for (int index = 0; index < saved_inputs.size(); ++index) {
         const bool required = saved_inputs[index].first == "Unit";
-        auto* label = UiStyle::label(required ? saved_inputs[index].first : saved_inputs[index].first + " (optional)",
-                                      saved_fields_);
+        auto* label = UiStyle::input_label(saved_inputs[index].first, saved_fields_, required);
         label->setBuddy(saved_inputs[index].second);
         saved_inputs[index].second->setProperty("role", "input");
         saved_layout->addWidget(label, (index / 2) * 2, index % 2);

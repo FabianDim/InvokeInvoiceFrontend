@@ -37,7 +37,7 @@ void InvoiceDetailsInput::create_page_layout() {
     form->setHorizontalSpacing(16);
     form->setVerticalSpacing(10);
     form->setColumnStretch(1, 1);
-    auto* client_label = UiStyle::field_label("Customer", content);
+    auto* client_label = UiStyle::field_label("Customer", content, true);
     client_select_ = new QComboBox(content);
     client_select_->setObjectName("invoice_client");
     client_select_->setProperty("role", "input");
@@ -70,14 +70,15 @@ void InvoiceDetailsInput::create_page_layout() {
         {"invoice_theme", "Invoice theme", FormField::Type::ComboBox, {}},
         {"invoice_prefix", "Invoice prefix", FormField::Type::LineEdit, {.placeholder = "Blank for numbers only"}},
         {"invoice_number", "Invoice number", FormField::Type::LineEdit, {.placeholder = "Assigned automatically"}},
-        {"invoice_file_name", "File name", FormField::Type::LineEdit, {.placeholder = "Automatic filename (optional override)"}},
+        {"invoice_file_name", "File name", FormField::Type::LineEdit, {.placeholder = "Automatic filename"}},
         {"invoice_file_dir", "Save PDF to", FormField::Type::DirBrowse, {}},
         {"date_created", "Date created", FormField::Type::DateEdit, {.defaultToday = true}},
         {"date_due", "Date due", FormField::Type::DateEdit, {.defaultToday = true}}};
 
     int row = 3;
     for (const auto& field : fields) {
-        auto* label = UiStyle::field_label(field.label, content);
+        const bool required = field.key == "invoice_theme" || field.key == "invoice_file_dir" || field.key == "date_created";
+        auto* label = UiStyle::field_label(field.label, content, required);
         form->addWidget(label, row, 0);
         QWidget* input = nullptr;
         if (field.type == FormField::Type::LineEdit) {

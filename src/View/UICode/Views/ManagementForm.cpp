@@ -68,7 +68,7 @@ ManagementForm::ManagementForm(const QString& title,
             country_->setProperty("role", "input");
             country_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
             country_->setMinimumContentsLength(12);
-            country_->addItem("Choose a country (optional)", "");
+            country_->addItem("Choose a country", "");
             QStringList countries;
             for (const auto& locale :
                  QLocale::matchingLocales(QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyTerritory)) {
@@ -79,7 +79,7 @@ ManagementForm::ManagementForm(const QString& title,
             countries.sort(Qt::CaseInsensitive);
             for (const auto& country : countries)
                 country_->addItem(country, country);
-            auto* label = UiStyle::label("Country (optional):", this);
+            auto* label = UiStyle::input_label("Country", this);
             label->setBuddy(country_);
             form_layout_->addRow(label, country_);
             continue;
@@ -126,14 +126,14 @@ ManagementForm::ManagementForm(const QString& title,
                 } else input->setText(value.toString());
             }
         }
-        auto* label = new QLabel(label_text + (resource_ == "account" || required ? ":" : " (optional):"), this);
+        auto* label = UiStyle::input_label(label_text, this, required);
         label->setBuddy(input);
         if (resource_ == "stock" && (field == "Quantity" || field == "Margin"))
             input->setToolTip("Leave blank to use 0.");
         if (resource_ == "stock" && field == "Unit")
             input->setToolTip("How this item is sold, e.g. each, hour, metre or box.");
         if (resource_ == "stock" && field == "Product ID")
-            input->setToolTip("Your product code or SKU, e.g. AUDIO-001. Optional; leading zeros are preserved.");
+            input->setToolTip("Your product code or SKU, e.g. AUDIO-001. Leading zeros are preserved.");
         if (resource_ == "stock" && field == "Margin")
             input->setToolTip("Profit as a percentage of the selling price, for your records only. It does not change the invoice price. Leave blank for 0.");
         label->setObjectName("form_label");
@@ -162,7 +162,7 @@ ManagementForm::ManagementForm(const QString& title,
         logo_path_->setReadOnly(true);
         logo_path_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         logo_path_->setPlaceholderText("No logo selected");
-        logo_path_->setToolTip("Optional PNG or JPEG, up to 5 MB.");
+        logo_path_->setToolTip("PNG or JPEG, up to 5 MB.");
         if (editing_) {
             logo_data_ = QByteArray::fromBase64(record.value("LogoData").toString().toLatin1());
             if (!logo_data_.isEmpty()) logo_path_->setText("Current business logo");
@@ -176,7 +176,7 @@ ManagementForm::ManagementForm(const QString& title,
         row->addWidget(logo_path_, 1);
         row->addWidget(browse);
         row->addWidget(remove);
-        form_layout_->addRow(UiStyle::label("Business logo (optional):", content), row);
+        form_layout_->addRow(UiStyle::input_label("Business logo", content), row);
         connect(browse, &QPushButton::clicked, this, [this]() {
             const auto path =
                 QFileDialog::getOpenFileName(this, "Choose business logo", {}, "Images (*.png *.jpg *.jpeg)");

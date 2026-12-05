@@ -83,7 +83,7 @@ void App::Views::Dashboard::create_page_layout() {
     subtitle->setAlignment(Qt::AlignLeft);
     layout->addWidget(subtitle, 1, 0, 1, 2);
 
-    auto* business_label = new QLabel("Active business", content);
+    auto* business_label = UiStyle::input_label("Active business", content, true);
     business_label->setObjectName("form_label");
     business_label->setProperty("role", "field");
     business_select_ = new QComboBox(content);

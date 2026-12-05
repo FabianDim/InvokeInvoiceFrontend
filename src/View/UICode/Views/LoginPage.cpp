@@ -57,8 +57,12 @@ void LoginPage::createPageLayout() {
     form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 
     remember_me_ = new QCheckBox("Remember Me");
-    form->addRow(UiStyle::label("Email", form_layout_), email_input_);
-    form->addRow(UiStyle::label("Password", form_layout_), password_input_);
+    auto* email_label = UiStyle::input_label("Email", form_layout_, true);
+    email_label->setBuddy(email_input_);
+    auto* password_label = UiStyle::input_label("Password", form_layout_, true);
+    password_label->setBuddy(password_input_);
+    form->addRow(email_label, email_input_);
+    form->addRow(password_label, password_input_);
 
     UiStyle::form(form, true);
     auto* buttons = new UiStyle::ActionRow(button_layout_);

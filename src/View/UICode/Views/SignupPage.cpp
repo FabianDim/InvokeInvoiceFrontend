@@ -45,7 +45,9 @@ void SignupPage::create_page_layout() {
         target->setPlaceholderText(label);
         if (password)
             target->setEchoMode(QLineEdit::Password);
-        form->addRow(UiStyle::label(label, this), target);
+        auto* caption = UiStyle::input_label(label, this, true);
+        caption->setBuddy(target);
+        form->addRow(caption, target);
     };
     add_field("First name", first_name_input_);
     add_field("Last name", last_name_input_);
@@ -91,7 +93,9 @@ void SignupPage::create_page_layout() {
     code_input_->setAccessibleName("Verification code");
     code_input_->setMaxLength(6);
     code_input_->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9]{6}"), code_input_));
-    verification_layout->addWidget(UiStyle::label("Email address", this));
+    auto* email_label = UiStyle::input_label("Email address", this, true);
+    email_label->setBuddy(verification_email_);
+    verification_layout->addWidget(email_label);
     verification_layout->addWidget(verification_email_);
     verify_button_ = new QPushButton("Verify email", this);
     verify_button_->setObjectName("verify_email_button");
@@ -100,7 +104,9 @@ void SignupPage::create_page_layout() {
     UiStyle::button(verify_button_, "primary");
     UiStyle::button(resend_button_);
     verification_layout->addWidget(resend_button_);
-    verification_layout->addWidget(UiStyle::label("Verification code", this));
+    auto* code_label = UiStyle::input_label("Verification code", this, true);
+    code_label->setBuddy(code_input_);
+    verification_layout->addWidget(code_label);
     verification_layout->addWidget(code_input_);
     verification_layout->addWidget(verify_button_);
     layout->addWidget(verification_form_);

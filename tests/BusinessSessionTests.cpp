@@ -2127,7 +2127,10 @@ class BusinessSessionTests : public QObject {
             if (label->buddy() &&
                 label->buddy()->objectName() == "form_input" &&
                 qobject_cast<QLineEdit*>(label->buddy())->placeholderText() == "Unit") {
-                QCOMPARE(label->text(), "Unit:");
+                QCOMPARE(label->accessibleName(), QString("Unit (required)"));
+                QVERIFY(label->property("required").toBool());
+                QVERIFY(label->text().contains("color:#b42318"));
+                QVERIFY(label->text().contains('*'));
                 return;
             }
         }
