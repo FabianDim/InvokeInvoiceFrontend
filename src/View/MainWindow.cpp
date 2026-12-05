@@ -43,7 +43,7 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     offline_banner_->setObjectName("offline_banner");
     auto* demo_layout = new QHBoxLayout(offline_banner_);
     auto* demo_label =
-        UiStyle::label("Demo: records are temporary. Export sends invoice details to our PDF service and requires internet.", offline_banner_, "status");
+        UiStyle::label("Six-hour demo: internet is required. Records are cleared when the demo ends. Export sends invoice details to our PDF service.", offline_banner_, "status");
     demo_label->setWordWrap(true);
     auto* exit_demo = new QPushButton("Exit demo", offline_banner_);
     exit_demo->setObjectName("exit_offline_button");
@@ -86,7 +86,7 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
         show_page(landing_page());
     });
     // Window bits
-    setWindowTitle("Invoke Invoice System");
+    setWindowTitle("Invoke Business Management System");
 }
 
 App::Views::MainWindow::~MainWindow() = default;
@@ -132,11 +132,14 @@ void App::Views::MainWindow::set_offline(bool offline) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "MainWindow.set_offline");
     offline_ = offline;
     offline_banner_->setVisible(offline);
-    setWindowTitle(offline ? "Invoke Invoice System (Demo)" : "Invoke Invoice System");
+    setWindowTitle(offline ? "Invoke Business Management System (Demo)" : "Invoke Business Management System");
     accountMenu->menuAction()->setVisible(!offline);
     dashboard_page()->set_offline(offline);
     new_invoice_stock_page()->set_offline(offline);
     new_invoice_page()->reset_form();
+    items_page()->business_selected({});
+    invoices_page()->business_selected({});
+    default_invoice_settings_page()->set_business({}, offline);
     for (auto* form : {client_page(), business_settings_page(), stock_settings_page(), account_settings_page()})
         form->set_offline(offline);
 }

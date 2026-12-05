@@ -100,7 +100,7 @@ void LoginPage::createPageLayout() {
     UiStyle::button(offline);
     inner_layout_->addWidget(offline);
     auto* demo_hint = UiStyle::label(
-        "Try it without an account. Records stay in memory. PDF export sends invoice details to our service and requires internet.", this, "subtitle");
+        "Try it for six hours without an account. Internet is required. Temporary records are cleared when the demo ends. PDF export sends invoice details to our service.", this, "subtitle");
     demo_hint->setWordWrap(true);
     demo_hint->setAlignment(Qt::AlignLeft);
     inner_layout_->addWidget(demo_hint);

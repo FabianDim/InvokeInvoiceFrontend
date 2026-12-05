@@ -16,11 +16,11 @@ void LandingPage::createPageLayout() {
     inner_layout_->setContentsMargins(0, 0, 0, 0);
     inner_layout_->setSpacing(16);
     inner_layout_->addWidget(brand_logo(title_widget_, 208), 0, Qt::AlignLeft);
-    auto* title = UiStyle::label("Invoke Invoice System", title_widget_, "title");
+    auto* title = UiStyle::label("Invoke Business Management System", title_widget_, "title");
     title->setObjectName("titleLabel");
     title->setAlignment(Qt::AlignLeft);
     title->setWordWrap(true);
-    auto* subtitle = UiStyle::label("Create invoices and manage your business.", title_widget_, "subtitle");
+    auto* subtitle = UiStyle::label("Manage invoices, stock and clients in one place.", title_widget_, "subtitle");
     subtitle->setAlignment(Qt::AlignLeft);
     subtitle->setWordWrap(true);
     inner_layout_->addWidget(title);
@@ -41,7 +41,7 @@ void LandingPage::createPageLayout() {
     offline->setObjectName("offline_invoice_button");
     UiStyle::button(offline);
     inner_layout_->addWidget(offline);
-    auto* demo_hint = UiStyle::label("Try it without an account. Records stay in memory. PDF export sends invoice details to our service and requires internet.", this, "subtitle");
+    auto* demo_hint = UiStyle::label("Try it for six hours without an account. Internet is required. Temporary records are cleared when the demo ends. PDF export sends invoice details to our service.", this, "subtitle");
     demo_hint->setWordWrap(true);
     demo_hint->setAlignment(Qt::AlignLeft);
     inner_layout_->addWidget(demo_hint);

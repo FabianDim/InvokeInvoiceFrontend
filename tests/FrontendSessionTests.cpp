@@ -1,3 +1,4 @@
+#include "DemoSessionFixture.h"
 #include "Application/Accounts/FrontendAccountSession.h"
 #include "Domain/Accounts/User.h"
 #include "Infrastructure/Http/ApiClient.h"
@@ -27,7 +28,7 @@ struct SessionServer {
     QByteArray pdf_body = "%PDF-1.4\ntransport fixture\n%%EOF\n";
     QByteArray pdf_type = "application/pdf";
     StatusCode pdf_status = StatusCode::Ok;
-    QList<QByteArray> demo_authorizations;
+    QList<QByteArray> demo_authorizations, demo_tokens;
     QList<QJsonObject> demo_payloads;
     bool hold_demo = false;
     std::unique_ptr<QHttpServerResponder> pending_demo;
@@ -41,7 +42,9 @@ struct SessionServer {
     bool hold_businesses = false;
     std::unique_ptr<QHttpServerResponder> pending_businesses;
 
+    DemoSessionFixture demo;
     bool start() {
+        demo.install(http);
         http.route("/business/list", QHttpServerRequest::Method::Get,
             [this](const QHttpServerRequest& request, QHttpServerResponder& responder) {
                 requests.append("businesses");
@@ -55,6 +58,7 @@ struct SessionServer {
             [this](const QHttpServerRequest& request, QHttpServerResponder& responder) {
                 requests.append("demo-pdf");
                 demo_authorizations.append(request.value("Authorization"));
+                demo_tokens.append(request.value("X-Demo-Session"));
                 demo_payloads.append(QJsonDocument::fromJson(request.body()).object());
                 if (hold_demo) {
                     pending_demo = std::make_unique<QHttpServerResponder>(std::move(responder));
@@ -126,14 +130,15 @@ struct SessionServer {
 };
 void begin_demo(ApiClient& api, const QString& directory) {
     api.set_offline(true);
+    QTRY_VERIFY(api.demo_ready());
     api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Demo Business"}}));
-    api.business_selected(QJsonObject{{"_id", "DEMO-1"}, {"BusinessName", "Demo Business"}});
+    api.business_selected(QJsonObject{{"_id", ("DEMO-" + api.demo_session_id() + "-1")}, {"BusinessName", "Demo Business"}});
     api.save_resource("client", QJsonDocument(QJsonObject{{"Name", "Demo Customer"}}));
     api.save_resource("stock", QJsonDocument(QJsonObject{{"Name", "Widget"}, {"Quantity", 5}, {"Price", 10}}));
-    api.invoice_details(QJsonDocument(QJsonObject{{"ClientID", "DEMO-2"}, {"file_dir", directory}, {"file_name", "demo"}}));
+    api.invoice_details(QJsonDocument(QJsonObject{{"ClientID", ("DEMO-" + api.demo_session_id() + "-2")}, {"file_dir", directory}, {"file_name", "demo"}}));
 }
-QJsonDocument demo_lines() {
-    return QJsonDocument(QJsonArray{QJsonObject{{"_id", "DEMO-3"}, {"Name", "Widget"}, {"Quantity", 2}, {"Price", 10}}});
+QJsonDocument demo_lines(const ApiClient& api) {
+    return QJsonDocument(QJsonArray{QJsonObject{{"_id", ("DEMO-" + api.demo_session_id() + "-3")}, {"Name", "Widget"}, {"Quantity", 2}, {"Price", 10}}});
 }
 int demo_quantity(ApiClient& api) {
     QSignalSpy records(&api, &ApiClient::business_items_received);
@@ -146,6 +151,80 @@ class FrontendSessionTests : public QObject {
     Q_OBJECT
 
   private slots:
+    void demo_cannot_start_without_backend_verification() {
+        SessionServer server; server.demo.status = StatusCode::ServiceUnavailable; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
+        QSignalSpy started(&api, &ApiClient::demo_started), ended(&api, &ApiClient::demo_ended);
+        api.set_offline(true); QTRY_COMPARE(ended.count(), 1);
+        QVERIFY(started.isEmpty()); QVERIFY(!api.is_offline()); QVERIFY(!api.demo_ready());
+    }
+    void expired_demo_clears_records_and_new_demo_rejects_old_records() {
+        SessionServer server; server.demo.remaining_seconds = 1; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
+        QSignalSpy ended(&api, &ApiClient::demo_ended), lists(&api, &ApiClient::business_list_received);
+        api.set_offline(true); QTRY_VERIFY(api.demo_ready());
+        const auto old_id = api.demo_session_id();
+        api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Temporary"}}));
+        api.get_business_list();
+        const auto businesses = qvariant_cast<QJsonDocument>(lists.last().first()).object();
+        const auto old_record = businesses.begin().value().toObject();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 3000);
+        QVERIFY(!api.is_offline()); QVERIFY(api.demo_session_id().isEmpty());
+        server.demo.remaining_seconds = 21600;
+        api.set_offline(true); QTRY_VERIFY(api.demo_ready());
+        QVERIFY(api.demo_session_id() != old_id); QVERIFY(server.demo.tokens[0] != server.demo.tokens[1]);
+        lists.clear(); api.get_business_list();
+        QVERIFY(qvariant_cast<QJsonDocument>(lists.last().first()).object().isEmpty());
+        QSignalSpy failed(&api, &ApiClient::resource_save_failed);
+        api.save_resource("business", QJsonDocument(old_record)); QCOMPARE(failed.count(), 1);
+        api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "New demo"}}));
+        api.get_business_list();
+        const auto fresh = qvariant_cast<QJsonDocument>(lists.last().first()).object();
+        QVERIFY(fresh.begin().key() != businesses.begin().key());
+        api.business_selected(old_record);
+        QSignalSpy items(&api, &ApiClient::business_items_received);
+        api.get_business_items();
+        QVERIFY(items.isEmpty() || qvariant_cast<QJsonDocument>(items.last().first()).object().value("BusinessID").toString().isEmpty());
+    }
+    void paused_app_cannot_mutate_demo_after_deadline() {
+        SessionServer server; server.demo.remaining_seconds = 1; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr); api.set_offline(true); QTRY_VERIFY(api.demo_ready());
+        QSignalSpy ended(&api, &ApiClient::demo_ended), saved(&api, &ApiClient::resource_saved);
+        QTest::qSleep(1100); // No event processing: expiry timer cannot run until we resume.
+        api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Too late"}}));
+        QCOMPARE(ended.count(), 1); QVERIFY(saved.isEmpty()); QVERIFY(!api.is_offline());
+    }
+    void active_demo_is_not_renewed_by_starting_again() {
+        SessionServer server; QVERIFY(server.start()); ApiClient api(server.url(), nullptr);
+        api.set_offline(true); QTRY_VERIFY(api.demo_ready());
+        const auto id = api.demo_session_id(); api.set_offline(true); QTest::qWait(30);
+        QCOMPARE(server.demo.tokens.size(), 1); QCOMPARE(api.demo_session_id(), id);
+    }
+    void cancelled_start_cannot_restore_demo() {
+        SessionServer server; server.demo.hold_start = true; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr); QSignalSpy started(&api, &ApiClient::demo_started);
+        api.set_offline(true); QTRY_VERIFY(server.demo.pending != nullptr);
+        api.set_offline(false); server.demo.finish_start(); QTest::qWait(50);
+        QVERIFY(started.isEmpty()); QVERIFY(!api.demo_ready()); QVERIFY(!api.is_offline());
+    }
+    void demo_revalidation_failure_ends_session() {
+        SessionServer server; QVERIFY(server.start()); ApiClient api(server.url(), nullptr);
+        api.set_offline(true); QTRY_VERIFY(api.demo_ready());
+        QSignalSpy ended(&api, &ApiClient::demo_ended);
+        server.demo.status = StatusCode::Unauthorized;
+        QVERIFY(QMetaObject::invokeMethod(qGuiApp, "applicationStateChanged", Qt::DirectConnection, Q_ARG(Qt::ApplicationState, Qt::ApplicationActive)));
+        QTRY_COMPARE(ended.count(), 1); QVERIFY(!api.is_offline());
+        for (const auto& authorization : server.demo.authorizations) QVERIFY(authorization.isEmpty());
+    }
+    void server_expired_export_logs_out_without_writing_pdf() {
+        SessionServer server; QVERIFY(server.start()); QTemporaryDir output;
+        ApiClient api(server.url(), nullptr); begin_demo(api, output.path());
+        server.pdf_status = StatusCode::Unauthorized; server.pdf_type = "application/json"; server.pdf_body = R"({"code":"demo_expired"})";
+        QSignalSpy ended(&api, &ApiClient::demo_ended), saved(&api, &ApiClient::pdf_generated);
+        api.stock_list(demo_lines(api)); QTRY_COMPARE(ended.count(), 1);
+        QVERIFY(saved.isEmpty()); QVERIFY(!QFile::exists(output.filePath("demo.pdf"))); QVERIFY(!api.is_offline());
+    }
+
     void password_change_uses_bearer_and_clears_session_only_after_success() {
         SessionServer server; QVERIFY(server.start());
         server.login_body = R"({"ok":true,"token":"first-token","user":{"_id":"65d000000000000000000001","email":"person@example.invalid"}})";
@@ -377,12 +456,12 @@ class FrontendSessionTests : public QObject {
         begin_demo(api, output.path());
         QCOMPARE(server.requests.size(), 0);
         QSignalSpy pdf(&api, &ApiClient::pdf_generated);
-        api.stock_list(demo_lines());
+        api.stock_list(demo_lines(api));
         QTRY_COMPARE(pdf.count(), 1);
         QCOMPARE(demo_quantity(api), 3);
         QCOMPARE(server.demo_payloads.first().value("Total").toDouble(), 20.0);
         QVERIFY(!QJsonDocument(server.demo_payloads.first()).toJson().contains(output.path().toUtf8()));
-        api.stock_list(demo_lines());
+        api.stock_list(demo_lines(api));
         QTRY_COMPARE(pdf.count(), 2);
         QCOMPARE(demo_quantity(api), 3);
         QSignalSpy history(&api, &ApiClient::invoices_received);
@@ -397,6 +476,8 @@ class FrontendSessionTests : public QObject {
         QCOMPARE(server.demo_payloads.last().value("Paid").toBool(), true);
         QCOMPARE(server.requests, (QStringList{"demo-pdf", "demo-pdf", "demo-pdf"}));
         for (const auto& authorization : server.demo_authorizations) QVERIFY(authorization.isEmpty());
+        for (const auto& token : server.demo_tokens) QCOMPARE(token, server.demo.tokens.first());
+        for (const auto& payload : server.demo_payloads) QCOMPARE(payload.value("DemoSessionId").toString(), api.demo_session_id());
     }
 
     void hosted_demo_failure_preserves_file_stock_and_history_data() {
@@ -422,7 +503,7 @@ class FrontendSessionTests : public QObject {
         begin_demo(api, output.path());
         QSignalSpy failed(&api, &ApiClient::pdf_failed);
         QSignalSpy pdf(&api, &ApiClient::pdf_generated);
-        api.stock_list(demo_lines());
+        api.stock_list(demo_lines(api));
         QTRY_COMPARE(failed.count(), 1);
         QVERIFY(pdf.isEmpty());
         QCOMPARE(demo_quantity(api), 5);
@@ -431,7 +512,7 @@ class FrontendSessionTests : public QObject {
         QVERIFY(qvariant_cast<QJsonDocument>(history.last().first()).object().value("invoices").toArray().isEmpty());
         QVERIFY(original.open(QIODevice::ReadOnly)); QCOMPARE(original.readAll(), QByteArray("previous invoice")); original.close();
         server.pdf_status = StatusCode::Ok; server.pdf_type = "application/pdf"; server.pdf_body = "%PDF-1.4\nretry\n%%EOF";
-        api.stock_list(demo_lines());
+        api.stock_list(demo_lines(api));
         QTRY_COMPARE(pdf.count(), 1);
         QCOMPARE(demo_quantity(api), 3);
         QCOMPARE(server.requests.size(), 2);
@@ -442,9 +523,9 @@ class FrontendSessionTests : public QObject {
         QVERIFY(server.start());
         QTemporaryDir output; ApiClient api(server.url(), nullptr); begin_demo(api, output.path());
         QSignalSpy failed(&api, &ApiClient::pdf_failed);
-        api.stock_list(demo_lines()); QTRY_COMPARE(failed.count(), 1);
+        api.stock_list(demo_lines(api)); QTRY_COMPARE(failed.count(), 1);
         QVERIFY(failed.first().first().toString().contains("20"));
-        api.stock_list(demo_lines()); QCOMPARE(failed.count(), 2);
+        api.stock_list(demo_lines(api)); QCOMPARE(failed.count(), 2);
         QCOMPARE(server.requests.size(), 1); QCOMPARE(demo_quantity(api), 5);
     }
 
@@ -461,12 +542,12 @@ class FrontendSessionTests : public QObject {
         SessionServer server; server.hold_demo = true; QVERIFY(server.start());
         QTemporaryDir output; ApiClient api(server.url(), nullptr); begin_demo(api, output.path());
         QSignalSpy pdf(&api, &ApiClient::pdf_generated);
-        api.stock_list(demo_lines()); QTRY_VERIFY(server.pending_demo != nullptr);
+        api.stock_list(demo_lines(api)); QTRY_VERIFY(server.pending_demo != nullptr);
         if (change == 0) api.set_offline(false);
         if (change == 1) api.reset_invoice();
         if (change == 2) api.save_resource("client", QJsonDocument(QJsonObject{{"Name", "Another client"}}));
         if (change == 3) api.business_selected(QJsonObject{});
-        if (change == 4) api.save_invoice_settings(QJsonObject{{"BusinessID", "DEMO-1"}, {"InvoicePrefix", "CHANGED-"}});
+        if (change == 4) api.save_invoice_settings(QJsonObject{{"BusinessID", ("DEMO-" + api.demo_session_id() + "-1")}, {"InvoicePrefix", "CHANGED-"}});
         server.pending_demo->write(server.pdf_body, "application/pdf"); server.pending_demo.reset();
         QTest::qWait(100);
         QVERIFY(pdf.isEmpty()); QVERIFY(!QFile::exists(output.filePath("demo.pdf")));
@@ -479,7 +560,7 @@ class FrontendSessionTests : public QObject {
         QVERIFY(QUrl(url).host() == "127.0.0.1");
         QTemporaryDir output; ApiClient api(QUrl(url), nullptr); begin_demo(api, output.path());
         QSignalSpy pdf(&api, &ApiClient::pdf_generated); QSignalSpy failed(&api, &ApiClient::pdf_failed);
-        api.stock_list(demo_lines());
+        api.stock_list(demo_lines(api));
         QTRY_COMPARE(pdf.count() + failed.count(), 1);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed.first().first().toString()));
         QFile file(output.filePath("demo.pdf")); QVERIFY(file.open(QIODevice::ReadOnly));
@@ -617,7 +698,7 @@ class FrontendSessionTests : public QObject {
         QVERIFY(logged_in.isEmpty());
     }
 
-    void fresh_offline_session_needs_no_backend() {
+    void fresh_demo_requires_backend_session_but_no_account() {
         SessionServer server;
         QVERIFY(server.start());
         QSignalSpy connections(server.tcp, &QTcpServer::newConnection);
@@ -625,11 +706,12 @@ class FrontendSessionTests : public QObject {
         ApiClient api(server.url(), &account);
         QSignalSpy businesses(&api, &ApiClient::business_list_received);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         api.get_business_list();
         QCOMPARE(businesses.count(), 1);
         api.set_offline(false);
         QTest::qWait(50);
-        QVERIFY(connections.isEmpty());
+        QVERIFY(!connections.isEmpty());
         QVERIFY(server.requests.isEmpty());
     }
 

@@ -86,7 +86,7 @@ Plugins=.
 '@ | Set-Content -LiteralPath (Join-Path $packagePath 'qt.conf') -Encoding ascii
     Set-Content -LiteralPath (Join-Path $packagePath 'VERSION.txt') -Value $Version -Encoding ascii
     $packageInstructions = @"
-InvokeInvoiceSystem $Version (Windows x64)
+Invoke Business Management System $Version (Windows x64)
 Extract the entire ZIP, then run InvokeInvoiceSystem.exe from this folder.
 Keep the DLLs and plugin folders beside the executable.
 The frontend connects to the configured Heroku backend by default.
@@ -99,7 +99,7 @@ if ($Static) {
     # Notices are a separate release asset; the application folder contains only the EXE.
     if ($copyrightFiles.Count -eq 0) { throw 'No dependency copyright notices found.' }
     $noticesPath = Join-Path $outputPath "$packageName-licenses.txt"
-    Set-Content -LiteralPath $noticesPath -Encoding utf8 -Value "InvokeInvoiceSystem $Version - dependency notices"
+    Set-Content -LiteralPath $noticesPath -Encoding utf8 -Value "Invoke Business Management System $Version - dependency notices"
     foreach ($notice in $copyrightFiles) {
         Add-Content -LiteralPath $noticesPath -Encoding utf8 -Value "`n===== $($notice.Directory.Name) =====`n"
         Add-Content -LiteralPath $noticesPath -Encoding utf8 -Value (Get-Content -LiteralPath $notice.FullName -Raw -Encoding utf8)

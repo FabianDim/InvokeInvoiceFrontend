@@ -89,7 +89,7 @@ jobs:
           $assets = @(Get-ChildItem out/release -File | Where-Object { $_.Name -match '\.(exe|sha256|json|sig)$|licenses\.txt$' } | ForEach-Object FullName)
           gh release view $env:RELEASE_TAG *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --title "Invoke Invoice $env:APP_VERSION" --generate-notes
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --draft --title "Invoke Business Management System $env:APP_VERSION" --generate-notes
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $draft = gh release view $env:RELEASE_TAG --json isDraft --jq .isDraft

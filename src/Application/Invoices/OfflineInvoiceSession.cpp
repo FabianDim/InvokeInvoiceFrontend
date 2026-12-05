@@ -41,7 +41,10 @@ QString OfflineInvoiceSession::save(const QString& resource, QJsonObject data, c
     if (resource != "business" && !businesses.contains(business_id))
         throw std::runtime_error("Create and select an offline business first.");
 
-    const auto id = "DEMO-" + QString::number(++next_id_);
+    if (data.contains("_id") || (data.contains("DemoSessionId") && data.value("DemoSessionId").toString() != session_id_))
+        throw std::invalid_argument("Saved records cannot be imported into a new demo. Create a new record instead.");
+    data["DemoSessionId"] = session_id_;
+    const auto id = "DEMO-" + session_id_ + "-" + QString::number(++next_id_);
     if (resource == "business") {
         if (!Domain::Business::valid_preferences(data))
             throw std::invalid_argument("Invalid GST, payment terms or bank details.");
@@ -268,7 +271,8 @@ QString OfflineInvoiceSession::complete_invoice(const QJsonArray& stock, const Q
     stocks = updated_stock;
     if (!completed_) {
         auto record = Domain::Invoices::record(*invoice, stock);
-        completed_id_ = "DEMO-INVOICE-" + QString::number(++next_id_);
+        completed_id_ = "DEMO-INVOICE-" + session_id_ + "-" + QString::number(++next_id_);
+        record["DemoSessionId"] = session_id_;
         record["_id"] = completed_id_;
         record["BusinessID"] = invoice_business_.value("_id");
         invoices.append(record);

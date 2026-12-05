@@ -1,6 +1,6 @@
-# InvokeInvoiceFrontend
+# Invoke Business Management System
 
-Public C++20 / Qt 6 desktop frontend and API contract for Invoke Invoice.
+Public C++20 / Qt 6 desktop frontend and API contract for Invoke Business Management System by Invoke Systems.
 The HTTP server, MongoDB services and production PDF engine live in the private
 `FabianDim/InvokeInvoiceBackend` repository. This project builds without its source.
 
@@ -8,7 +8,13 @@ The HTTP server, MongoDB services and production PDF engine live in the private
 
 Choose **Try a demo invoice**. Business, client, stock and invoice records stay in
 memory. PDF export sends the invoice snapshot, including contact/payment details
-and any logo, to `POST /demo/invoices/pdf`. Export needs internet access but no login.
+and any logo, to `POST /demo/invoices/pdf`. A demo requires internet but no account.
+The backend issues a new random token with a fixed six-hour expiry. Tokens stay only
+in memory. Every new demo starts empty with a different record namespace; saved
+records cannot be imported into another demo. The app verifies the session every
+minute and on activation, and ends it if verification fails or its short lease expires.
+Backend exports require the token and matching session ID, even if the app is frozen
+or its clock is changed. Expiry clears temporary records and returns to sign-in.
 The service does not persist demo records in an account or database. Rendering uses
 a temporary directory which is removed after the request. Use sample demo details.
 
@@ -37,7 +43,7 @@ use `x64-static-release`, then run:
 ./.github/scripts/package-frontend.ps1 -Version 0.2.0 -BuildDirectory out/build/x64-static-release -Static
 ```
 
-The executable and settings retain the `InvokeInvoiceSystem` product name.
+The executable and settings retain the legacy `InvokeInvoiceSystem` identifier for compatibility.
 For day-to-day development, double-click **Start Development.cmd**. It builds
 the latest local source with `x64-relwithdebinfo` and opens that exact EXE only
 after a successful build. Close the development app before rebuilding it.

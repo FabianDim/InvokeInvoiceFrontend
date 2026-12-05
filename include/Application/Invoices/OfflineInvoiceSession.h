@@ -4,11 +4,14 @@ namespace Domain::Records { class RecordUpdate; }
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+#include <QUuid>
 
 namespace Application::Invoices {
 // A demo owns only newly entered records. It has no database or HTTP dependency.
 class OfflineInvoiceSession {
   public:
+    explicit OfflineInvoiceSession(QString session_id = QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex()))
+        : session_id_(std::move(session_id)) {}
     QJsonObject businesses;
     QJsonArray clients;
     QJsonArray stocks;
@@ -31,6 +34,7 @@ class OfflineInvoiceSession {
     QString invoice_number() const { return invoice_details_.value("invoice_number").toString(); }
 
   private:
+    QString session_id_;
     quint64 revision_ = 0;
     quint64 next_id_ = 0;
     QJsonArray completed_items_;

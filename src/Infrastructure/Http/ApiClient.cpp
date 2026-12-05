@@ -13,11 +13,22 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTimer>
+#include <QGuiApplication>
+#include <QCryptographicHash>
 
 using namespace Infrastructure::Http;
 
 ApiClient::ApiClient(const QUrl& baseUrl, Invoke::Domain::Accounts::IAccountManager* mgr, QObject* parent)
     : QObject(parent), networkManager_(new QNetworkAccessManager(this)), baseUrl_(baseUrl), account_manager_(mgr) {
+    demo_timer_ = new QTimer(this);
+    demo_timer_->setInterval(1000);
+    connect(demo_timer_, &QTimer::timeout, this, [this] {
+        if (check_demo() && demo_checked_.elapsed() >= 60000) request_demo_session(false);
+    });
+    if (auto* application = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        connect(application, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive && offline_ && check_demo()) request_demo_session(false);
+        });
     connect(this, &ApiClient::login_succeeded, this, []() {
         qCDebug(Infrastructure::Logging::auth) << "event=client.login_succeeded";
     });
@@ -102,10 +113,90 @@ QNetworkRequest ApiClient::make_request(const QUrl& url) const {
     return request;
 }
 
+// The server owns the absolute deadline. The short lease fails closed if the
+// app cannot revalidate after suspension or a lost connection. Neither check
+// creates a replacement session or extends the original six-hour deadline.
+void ApiClient::end_demo(const QString& message) {
+    offline_ = false;
+    clear_session();
+    emit demo_ended(message);
+}
+
+bool ApiClient::check_demo() {
+    if (!offline_ || demo_token_.isEmpty()) return false;
+    if (demo_deadline_.hasExpired()) {
+        end_demo("Your six-hour demo has ended. Its temporary records have been cleared. Sign in or start a new demo.");
+        return false;
+    }
+    if (demo_lease_.hasExpired()) {
+        end_demo("Your demo could not be verified. Its temporary records have been cleared. Reconnect and start a new demo.");
+        return false;
+    }
+    return true;
+}
+
+void ApiClient::request_demo_session(bool start) {
+    if (!offline_ || demo_check_pending_) return;
+    if (!start && !check_demo()) return;
+    auto url = baseUrl_; url.setPath("/demo/session"); url.setQuery(QString{}); url.setFragment(QString{});
+    if (url.scheme() != "https" && !(url.scheme() == "http" && url.host() == "127.0.0.1")) {
+        end_demo("A secure internet connection is required to start a demo."); return;
+    }
+    auto request = make_request(url);
+    request.setRawHeader("Authorization", QByteArray{});
+    if (!start) request.setRawHeader("X-Demo-Session", demo_token_);
+    request.setTransferTimeout(15000);
+    demo_check_pending_ = true;
+    const auto generation = session_generation_;
+    QElapsedTimer elapsed; elapsed.start();
+    auto* reply = start ? networkManager_->post(request, QByteArray("{}")) : networkManager_->get(request);
+    reply->setReadBufferSize(8192);
+    connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 4096) reply->abort(); });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, start, generation, elapsed] {
+        reply->deleteLater();
+        if (generation != session_generation_ || !offline_) return;
+        demo_check_pending_ = false;
+        const auto bytes = reply->readAll();
+        const auto data = QJsonDocument::fromJson(bytes).object();
+        const auto token = start ? data.value("token").toString().toLatin1() : demo_token_;
+        const auto id = QString::fromLatin1(QCryptographicHash::hash(token, QCryptographicHash::Sha256).toHex());
+        const auto created = data.value("createdAt").toString();
+        const auto expires = data.value("expiresAt").toString();
+        const auto created_time = QDateTime::fromString(created, Qt::ISODateWithMs);
+        const auto expires_time = QDateTime::fromString(expires, Qt::ISODateWithMs);
+        const auto remaining = data.value("remainingSeconds").toInteger(-1);
+        const auto remaining_ms = remaining > 0 && remaining <= 21600 ? remaining * 1000 - elapsed.elapsed() : 0;
+        const bool valid = reply->error() == QNetworkReply::NoError &&
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200 && bytes.size() <= 4096 &&
+            QRegularExpression("^[a-f0-9]{64}$").match(QString::fromLatin1(token)).hasMatch() &&
+            data.value("sessionId").toString() == id && created_time.isValid() && expires_time.isValid() &&
+            created_time.secsTo(expires_time) == 21600 && remaining > 0 && remaining <= 21600 && remaining_ms > 0 &&
+            (start || (id == demo_id_ && created == demo_created_ && expires == demo_expires_));
+        if (!valid) {
+            end_demo(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401
+                ? "Your demo session has ended. Its temporary records have been cleared. Sign in or start a new demo."
+                : "The demo could not be verified. Check your connection and start a new demo. Temporary demo records have been cleared.");
+            return;
+        }
+        if (start) {
+            demo_token_ = token; demo_id_ = id; demo_created_ = created; demo_expires_ = expires;
+            offline_session_ = Application::Invoices::OfflineInvoiceSession(id);
+            demo_deadline_ = QDeadlineTimer(remaining_ms);
+        } else {
+            // A heartbeat can shorten the local estimate, never renew the demo.
+            demo_deadline_ = QDeadlineTimer(qMin(demo_deadline_.remainingTime(), remaining_ms));
+        }
+        demo_lease_ = QDeadlineTimer(qMin<qint64>(90000, remaining_ms));
+        demo_checked_.restart(); demo_timer_->start();
+        if (start) emit demo_started();
+    });
+}
+
 // Demo requests never carry account credentials or local output paths.
 void ApiClient::request_demo_pdf(const QJsonObject& record,
                                  std::function<void(const QByteArray&)> success,
                                  std::function<void(const QString&)> failure) {
+    if (!check_demo()) return;
     if (demo_pdf_busy_) { failure("A demo PDF is already being generated."); return; }
     if (!demo_pdf_deadline_.hasExpired()) {
         failure(QString("Please wait %1 seconds before exporting another demo PDF.")
@@ -123,8 +214,12 @@ void ApiClient::request_demo_pdf(const QJsonObject& record,
     // Archive identities are local to the demo and unnecessary for rendering.
     payload.remove("_id");
     payload.remove("BusinessID");
+    if (payload.value("DemoSessionId").toString() != demo_id_) {
+        failure("This invoice belongs to a different demo session."); return;
+    }
     auto request = make_request(url);
     request.setRawHeader("Authorization", QByteArray{});
+    request.setRawHeader("X-Demo-Session", demo_token_);
     request.setRawHeader("Accept", "application/pdf");
     const auto body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     if (body.size() > InvoiceApi::demo_body_limit) { failure("This demo invoice is too large to export."); return; }
@@ -145,6 +240,10 @@ void ApiClient::request_demo_pdf(const QJsonObject& record,
             reply->deleteLater();
             if (session != session_generation_) return;
             demo_pdf_busy_ = false;
+            if (!check_demo()) return;
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
+                end_demo("Your demo session has ended. Its temporary records have been cleared. Sign in or start a new demo."); return;
+            }
             if (!offline_ || business != current_business_id_) return;
             data->append(reply->readAll());
             if (*oversized || data->size() > limit) { failure("The demo PDF response was too large."); return; }
@@ -184,11 +283,17 @@ void ApiClient::invalidate_business_items() {
 void ApiClient::set_offline(bool offline) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.set_offline");
     qCInfo(Infrastructure::Logging::app) << "event=mode.changed offline=" << offline;
+    if (offline && offline_) return; // Starting again cannot renew an active workspace.
     offline_ = offline;
     clear_session();
+    if (offline) request_demo_session(true);
 }
 
 void ApiClient::clear_session() {
+    const auto old_demo = demo_token_;
+    demo_token_.clear(); demo_id_.clear(); demo_created_.clear(); demo_expires_.clear();
+    demo_deadline_ = QDeadlineTimer(0); demo_lease_ = QDeadlineTimer(0);
+    demo_check_pending_ = false; demo_checked_.invalidate(); demo_timer_->stop();
     ++account_plan_generation_;
     emit account_plan_received(QString{});
     demo_pdf_busy_ = false;
@@ -204,7 +309,7 @@ void ApiClient::clear_session() {
     session_token_.clear();
     if (account_manager_)
         account_manager_->logOut();
-    offline_session_ = {};
+    offline_session_ = Application::Invoices::OfflineInvoiceSession{};
     loginInProgress_ = false;
     // Disconnect before aborting: no late online response may populate a demo.
     for (auto* reply : networkManager_->findChildren<QNetworkReply*>()) {
@@ -219,6 +324,13 @@ void ApiClient::clear_session() {
     current_business_id_.clear();
     current_business_ = {};
     invalidate_business_items();
+    if (!old_demo.isEmpty()) {
+        auto url = baseUrl_; url.setPath("/demo/logout"); url.setQuery(QString{}); url.setFragment(QString{});
+        auto request = make_request(url); request.setRawHeader("Authorization", QByteArray{});
+        request.setRawHeader("X-Demo-Session", old_demo);
+        auto* reply = networkManager_->post(request, QByteArray("{}"));
+        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    }
     if (!old_token.isEmpty()) {
         QUrl url = baseUrl_;
         url.setPath("/auth/logout");
@@ -241,6 +353,7 @@ void ApiClient::get_invoices(int offset) {
         return;
     }
     if (offline_) {
+        if (!check_demo()) return;
         emit invoices_received(QJsonDocument(offline_session_.invoice_list(business, offset)));
         return;
     }
@@ -268,6 +381,7 @@ void ApiClient::get_invoices(int offset) {
 void ApiClient::set_invoice_paid(const QString& id, bool paid) {
     const auto business = current_business_id_;
     if (offline_) {
+        if (!check_demo()) return;
         try {
             offline_session_.set_invoice_paid(business, id, paid);
             emit invoice_payment_updated(id, paid);
@@ -322,6 +436,7 @@ void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
     invoice_export_deadline_ = QDeadlineTimer(10000);
     emit invoice_export_wait(10);
     if (offline_) {
+        if (!check_demo()) return;
         try {
             request_demo_pdf(offline_session_.saved_invoice(current_business_id_, id), save,
                              [this](const QString& error) { emit invoice_export_failed(error); });
@@ -366,6 +481,7 @@ void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
 void ApiClient::get_business_items(bool refresh) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.get_business_items");
     if (offline_) {
+        if (!check_demo()) return;
         emit business_items_received(QJsonDocument(offline_session_.items(current_business_id_)));
         return;
     }
@@ -434,6 +550,7 @@ void Infrastructure::Http::ApiClient::get_business_list() {
     emit business_list_loading();
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.get_business_list");
     if (offline_) {
+        if (!check_demo()) return;
         emit business_list_received(QJsonDocument(offline_session_.businesses));
         return;
     }
@@ -551,6 +668,7 @@ void ApiClient::verification_request(const QString& path, const QJsonObject& pay
 void Infrastructure::Http::ApiClient::get_stock_list() {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.get_stock_list");
     if (offline_) {
+        if (!check_demo()) return;
         emit stock_list_received(QJsonDocument(offline_session_.items(current_business_id_).value("stocks").toArray()));
         return;
     }
@@ -586,6 +704,8 @@ void Infrastructure::Http::ApiClient::get_stock_list() {
 
 void Infrastructure::Http::ApiClient::business_selected(const QJsonObject& biz) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.business_selected");
+    if (offline_ && (!check_demo() || (!biz.value("_id").toString().isEmpty() &&
+        !offline_session_.businesses.contains(biz.value("_id").toString())))) return;
     current_business_ = biz;
     const auto id = biz.value("_id").toString();
     if (id != current_business_id_) {
@@ -613,6 +733,7 @@ void Infrastructure::Http::ApiClient::invoice_details(const QJsonDocument& invoi
     invoice_directory_.clear();
     invoice_filename_.clear();
     if (offline_) {
+        if (!check_demo()) return;
         try {
             offline_session_.begin_invoice(invoice.object(), current_business_id_);
             emit invoice_number_assigned(offline_session_.invoice_number());
@@ -695,6 +816,7 @@ void Infrastructure::Http::ApiClient::finish_stock_list(const QJsonDocument& sto
         return;
     }
     if (offline_) {
+        if (!check_demo()) return;
         try {
             auto staged = offline_session_;
             const auto revision = staged.revision();
@@ -815,6 +937,7 @@ void ApiClient::post_resource(const QString& resource,
                               quint64 request_id) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.post_resource");
     if (offline_) {
+        if (!check_demo()) return;
         try {
             const auto id = offline_session_.save(resource, data.object(), current_business_id_);
             if (resource == "business")
@@ -890,6 +1013,7 @@ void ApiClient::post_resource(const QString& resource,
 void Infrastructure::Http::ApiClient::do_login(const QString& email, const QString& password, bool remember) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.do_login");
     if (offline_) {
+        if (!check_demo()) return;
         emit login_failed("Exit offline mode to log in.");
         return;
     }
@@ -974,6 +1098,7 @@ void ApiClient::save_invoice_settings(const QJsonObject& settings) {
         return;
     }
     if (offline_) {
+        if (!check_demo()) return;
         if (!offline_session_.businesses.contains(business_id) || !settings.value("InvoicePrefix").isString() ||
             settings.value("InvoicePrefix").toString().size() > 40) {
             emit invoice_settings_failed("Choose a business and a prefix of at most 40 characters.");
@@ -1048,6 +1173,7 @@ void Infrastructure::Http::ApiClient::update_record(const QString& resource, con
         if (resource == "business") get_business_list();
     };
     if (offline_) {
+        if (!check_demo()) return;
         try {
             offline_session_.update_record(business, *update);
             saved();
@@ -1113,6 +1239,7 @@ void ApiClient::delete_record(const QString& resource, const QJsonObject& data, 
         emit record_deleted(request_id);
     };
     if (offline_) {
+        if (!check_demo()) return;
         try { offline_session_.delete_record(business, resource, data.value("_id").toString()); saved(); }
         catch (const std::exception& error) { failed(QString::fromUtf8(error.what())); }
         return;
