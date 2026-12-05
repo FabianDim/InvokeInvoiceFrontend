@@ -2196,6 +2196,20 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(qvariant_cast<QJsonDocument>(data.first().at(1)).object().value("Address").toString(), "Australia");
     }
 
+    void invoice_register_csv_preserves_recorded_values() {
+        App::Views::InvoicesPage page;
+        QTemporaryDir folder;
+        const auto path = folder.filePath("register.csv");
+        page.save_register(path, {QJsonObject{{"DateCreated", "2026-06-30"}, {"InvoiceNumber", "INV,001"},
+            {"Paid", false}, {"Subtotal", 10.5}, {"GST", 0}, {"Total", 10.5}},
+            QJsonObject{{"DateCreated", "2026-07-01"}, {"InvoiceNumber", "INV-002"}, {"Paid", true}}});
+        QFile csv(path);
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        QCOMPARE(csv.readAll(), QByteArray("Issue date,Invoice number,Payment status,Recorded subtotal,Recorded GST,Recorded total,Currency\r\n"
+            "2026-06-30,\"INV,001\",Unpaid,10.50,0.00,10.50,Unrecorded\r\n"
+            "2026-07-01,\"INV-002\",Paid,Unrecorded,Unrecorded,Unrecorded,Unrecorded\r\n"));
+    }
+
     void invoice_history_payment_overdue_and_wait_controls() {
         App::Views::InvoicesPage page;
         page.business_selected({{"_id", "business"}});

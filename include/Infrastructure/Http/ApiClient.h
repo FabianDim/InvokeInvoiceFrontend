@@ -30,6 +30,7 @@ class ApiClient : public QObject {
 
   public slots:
     void get_account_plan();
+    void get_register(const QString& from, const QString& through, const QString& path);
     void get_invoices(int offset = 0);
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
@@ -63,6 +64,7 @@ class ApiClient : public QObject {
     void record_delete_failed(const QString& message, quint64 request_id);
     void record_updated(quint64 request_id);
     void record_update_failed(const QString& message, quint64 request_id);
+    void register_received(const QString& path, const QJsonArray& rows);
     void invoices_received(const QJsonDocument& records);
     void invoice_history_failed(const QString& message);
     void invoice_payment_updated(const QString& id, bool paid);
