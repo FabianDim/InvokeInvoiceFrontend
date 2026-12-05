@@ -1,5 +1,7 @@
 #include "Infrastructure/Updates/UpdateController.h"
 #include "Infrastructure/Updates/UpdateStore.h"
+#include "Infrastructure/Updates/UpdateInstall.h"
+#include <QElapsedTimer>
 #include "View/UiStyle.h"
 #include <QApplication>
 #include <QMenuBar>
@@ -89,7 +91,7 @@ void UpdateController::show_offer(const Manifest& manifest, const QByteArray& js
     auto* title = App::Views::UiStyle::label("Version " + manifest.version + " is available", dialog, "title");
     title->setWordWrap(true);
     layout->addWidget(title);
-    status_ = App::Views::UiStyle::label(QString("Your version: %1. Download size: %2 MB.\nThe update is signed and verified. Your current app and saved data will be kept.")
+    status_ = App::Views::UiStyle::label(QString("Your version: %1. Download size: %2 MB.\nThe signed update will replace this app in its current location. Your saved data will be kept.")
         .arg(QCoreApplication::applicationVersion()).arg(manifest.size / (1024.0 * 1024.0), 0, 'f', 1), dialog, "body");
     status_->setTextFormat(Qt::PlainText); status_->setWordWrap(true); layout->addWidget(status_);
     progress_ = new QProgressBar(dialog); progress_->setRange(0, 100); progress_->hide(); layout->addWidget(progress_);
@@ -162,18 +164,30 @@ void UpdateController::activate(const Manifest& manifest) {
     if (!stage_ || !dialog_) return;
     if (QMessageBox::question(dialog_, "Restart to update?", "The app will close and start the verified update. Unsaved forms and offline demo data will be lost. Saved invoices and account data are preserved.",
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-    const auto root = update_root();
-    const auto previous = active_directory(root);
     try {
         const auto verified = verify_staged(stage_->path(), QCoreApplication::applicationVersion(), true);
-        set_active_directory(root, stage_->path());
-        if (!launch_verified(stage_->path(), verified, QCoreApplication::applicationPid())) {
-            if (!previous.isEmpty()) set_active_directory(root, previous);
-            else QFile::remove(root + "/active");
-            throw std::runtime_error("Could not start the verified update. Your current app remains open.");
-        }
-        stage_->setAutoRemove(false); stage_.reset();
-        QApplication::quit();
+        qint64 helper_pid = 0;
+        if (!start_install_helper(stage_->path(), verified, &helper_pid))
+            throw std::runtime_error("Could not prepare the update. Your current app remains open.");
+        stage_->setAutoRemove(false);
+        busy_ = true; action_->setEnabled(false); dialog_->setEnabled(false);
+        status_->setText("Preparing to replace this app and restart...");
+        auto* timer = new QTimer(this);
+        auto elapsed = std::make_shared<QElapsedTimer>(); elapsed->start();
+        const auto stage_path = stage_->path();
+        connect(timer, &QTimer::timeout, this, [this, timer, elapsed, stage_path, helper_pid]() {
+            if (!dialog_) { timer->stop(); timer->deleteLater(); return; }
+            const auto error = read_bounded(stage_path + "/install.error", 4096);
+            if (!error.isEmpty() || elapsed->elapsed() > 15000) {
+                timer->stop(); timer->deleteLater(); dialog_->setEnabled(true);
+                fail(error.isEmpty() ? "The update did not become ready. Your current app is unchanged. Please try again." : QString::fromUtf8(error), true);
+                return;
+            }
+            if (read_bounded(stage_path + "/install.ready", 32) == QByteArray::number(helper_pid)) {
+                timer->stop(); timer->deleteLater(); stage_.reset(); QApplication::quit();
+            }
+        });
+        timer->start(50);
     } catch (const std::exception& e) { fail(QString::fromUtf8(e.what()), true); }
 }
 }

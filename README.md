@@ -106,6 +106,26 @@ still point at the old repository and need one manual installation of a new fron
 release. Once the old repository is private, its public update feed is unavailable.
 Existing invoice work remains usable.
 
+In-app updates verify the signed manifest, checksum and startup before offering a
+restart. The update helper confirms the running process and destination, waits for
+that process to exit, then atomically replaces the EXE at its existing path. A
+temporary backup restores the old EXE if replacement or the installed startup check
+fails. Successful updates restart the same path and remove their staging files and
+temporary backup. Saved data and shortcuts are preserved. The app folder must be
+writable by the current user; updates never request administrator elevation.
+
+Older versions may perform one final cached-folder handoff when first acquiring
+this updater. Subsequent updates replace that active cached copy in place and
+refresh its signed metadata, so the original launcher's shortcut continues working.
+Previously downloaded copies outside that installation are not deleted.
+
+`UpdateTests` covers rollback, tampering, concurrent update locks and cached metadata.
+On Windows, a test-only helper exercises the real process handoff, validates the
+parent executable, rejects invalid signatures and unrelated destinations, restarts
+the same path, and checks staging cleanup. Test keys and root overrides exist only
+in that fixture's invocation; the shipped app uses its compiled trust key and fixed
+per-user update root.
+
 This repository starts with fresh history and contains no server/PDF implementation.
 Pre-split UI edits were preserved. The original local working folder remains a backup.
 
