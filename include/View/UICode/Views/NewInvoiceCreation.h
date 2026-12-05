@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonDocument>
 #include <QJsonObject>
 
 #include <QWidget>
