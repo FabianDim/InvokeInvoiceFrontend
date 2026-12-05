@@ -1,3 +1,4 @@
+#include "DemoSessionFixture.h"
 #include "Domain/Records/RecordDefinition.h"
 #include "Domain/Invoices/InvoiceFilename.h"
 #include "Domain/Invoices/InvoiceRecord.h"
@@ -96,7 +97,9 @@ struct RecordingServer {
     QString assigned_number;
     QList<QJsonDocument> pdf_payloads;
 
+    DemoSessionFixture demo;
     bool start() {
+        demo.install(http);
         http.route("/account/plan", QHttpServerRequest::Method::Get, [this](const QHttpServerRequest& request) {
             plan_authorizations.append(request.value("Authorization"));
             return fail_plan ? QHttpServerResponse(QHttpServerResponder::StatusCode::ServiceUnavailable)
@@ -778,8 +781,10 @@ class BusinessSessionTests : public QObject {
     void record_popup_edits_business_and_client() {
         QFETCH(QString, resource);
         QFETCH(int, tab);
-        ApiClient api(QUrl("http://127.0.0.1:1"), nullptr);
+        RecordingServer server; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy businesses(&api, &ApiClient::business_list_received);
         api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Original business"},
             {"Address", "Original address"}, {"InvoicePrefix", "KEEP-"}, {"InvoiceTerms", "Keep terms"},
@@ -931,8 +936,10 @@ class BusinessSessionTests : public QObject {
     }
 
     void stock_records_popup_edits_offline_and_refreshes() {
-        ApiClient api(QUrl("http://127.0.0.1:1"), nullptr);
+        RecordingServer server; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy businesses(&api, &ApiClient::business_list_received);
         api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Stock test"}}));
         api.get_business_list();
@@ -1124,8 +1131,10 @@ class BusinessSessionTests : public QObject {
     }
 
     void filename_templates_persist_and_generate_offline() {
-        ApiClient api(QUrl("http://127.0.0.1:1"), nullptr);
+        RecordingServer server; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy lists(&api, &ApiClient::business_list_received);
         api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Acme Plumbing"}}));
         api.get_business_list();
@@ -1324,8 +1333,10 @@ class BusinessSessionTests : public QObject {
     }
 
     void invoice_preferences_save_reload_and_validate() {
-        ApiClient api(QUrl("http://127.0.0.1:1"), nullptr);
+        RecordingServer server; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy businesses(&api, &ApiClient::business_list_received);
         api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Preferences"}}));
         api.get_business_list();
@@ -1801,6 +1812,7 @@ class BusinessSessionTests : public QObject {
         window.show();
         auto* stack = window.findChild<QStackedWidget*>();
         window.login_page()->findChild<QPushButton*>("offline_invoice_button")->click();
+        QTRY_VERIFY(api.demo_ready());
         QVERIFY(api.is_offline());
         QVERIFY(!account.is_logged_in());
         QCOMPARE(stack->currentWidget(), window.business_settings_page());
@@ -1911,6 +1923,7 @@ class BusinessSessionTests : public QObject {
         QVERIFY(stock->stock_items.isEmpty());
         QVERIFY(details->findChild<QLineEdit*>("invoice_number")->text().isEmpty());
         window.landing_page()->findChild<QPushButton*>("offline_invoice_button")->click();
+        QTRY_VERIFY(api.demo_ready());
         QVERIFY(!window.dashboard_page()->has_business());
         api.get_business_items();
         const auto empty = qvariant_cast<QJsonDocument>(records.last().at(0)).object();
@@ -1924,6 +1937,7 @@ class BusinessSessionTests : public QObject {
         QSignalSpy connections(server.tcp, &QTcpServer::newConnection);
         ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy saved(&api, &ApiClient::resource_saved);
         QSignalSpy failed(&api, &ApiClient::resource_save_failed);
         QSignalSpy signup(&api, &ApiClient::signup_failed);
@@ -2031,8 +2045,10 @@ class BusinessSessionTests : public QObject {
     }
 
     void invoice_terms_save_clear_validate_and_switch_business() {
-        ApiClient api(QUrl("http://127.0.0.1:1"), nullptr);
+        RecordingServer server; QVERIFY(server.start());
+        ApiClient api(server.url(), nullptr);
         api.set_offline(true);
+        QTRY_VERIFY(api.demo_ready());
         QSignalSpy businesses(&api, &ApiClient::business_list_received);
         api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Terms business"}}));
         api.get_business_list();
@@ -2918,8 +2934,10 @@ class BusinessSessionTests : public QObject {
         ApiClient api(server.url(), &account);
         App::Views::MainWindow window(account);
         Application::Controllers::AppController controller(&window, account, &api);
-        if (offline)
+        if (offline) {
             controller.start_offline();
+            QTRY_VERIFY(api.demo_ready());
+        }
         const auto input = [](App::Views::ManagementForm* form, const QString& field) -> QLineEdit* {
             for (auto* edit : form->findChildren<QLineEdit*>("form_input"))
                 if (edit->placeholderText() == field) return edit;

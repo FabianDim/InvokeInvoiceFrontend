@@ -29,6 +29,24 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen, this, [this](const QJsonObject& business) {
         main_->default_invoice_settings_page()->set_business(business, api_->is_offline());
     });
+    const auto demo_start_complete = [this] {
+        for (auto* button : main_->findChildren<QPushButton*>("offline_invoice_button")) {
+            button->setEnabled(true); button->setText("Try a demo invoice");
+        }
+    };
+    connect(api_, &Infrastructure::Http::ApiClient::demo_started, this, [this, demo_start_complete] {
+        demo_start_complete();
+        main_->set_offline(true);
+        main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
+        page_navigation(Page::BusinessSettings);
+    });
+    connect(api_, &Infrastructure::Http::ApiClient::demo_ended, this, [this, demo_start_complete](const QString& message) {
+        demo_start_complete();
+        main_->set_offline(false);
+        main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
+        page_navigation(Page::Login);
+        main_->login_page()->set_status(message);
+    });
     connect(main_->landing_page(), &App::Views::LandingPage::offline_requested, this, &AppController::start_offline);
     connect(main_->login_page(), &App::Views::LoginPage::offline_requested, this, &AppController::start_offline);
     connect(main_, &App::Views::MainWindow::offline_exit_requested, this, &AppController::exit_offline);
@@ -226,10 +244,10 @@ void AppController::start_offline() {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "AppController.start_offline");
     if (accountManager_.is_logged_in())
         accountManager_.logOut();
+    for (auto* button : main_->findChildren<QPushButton*>("offline_invoice_button")) {
+        button->setEnabled(false); button->setText("Starting demo...");
+    }
     api_->set_offline(true);
-    main_->set_offline(true);
-    main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
-    page_navigation(Page::BusinessSettings);
 }
 
 void AppController::exit_offline() {
