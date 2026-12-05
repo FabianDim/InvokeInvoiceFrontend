@@ -271,6 +271,8 @@ QString OfflineInvoiceSession::complete_invoice(const QJsonArray& stock, const Q
     stocks = updated_stock;
     if (!completed_) {
         auto record = Domain::Invoices::record(*invoice, stock);
+        record["invoice_theme"] = invoice_details_.value("invoice_theme").toString("PEECE");
+        record["invoice_accent"] = invoice_details_.value("invoice_accent").toString("#d95a18");
         completed_id_ = "DEMO-INVOICE-" + session_id_ + "-" + QString::number(++next_id_);
         record["DemoSessionId"] = session_id_;
         record["_id"] = completed_id_;
