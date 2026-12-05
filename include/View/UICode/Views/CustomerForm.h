@@ -59,7 +59,7 @@ class CustomerForm : public QWidget {
         type_row->addWidget(business_); type_row->addWidget(individual_); type_row->addStretch();
         overview->addWidget(UiStyle::label("Customer type", this)); overview->addLayout(type_row);
         auto* core = new CustomerColumns(this);
-        name_ = field(core, "Display name *", "Name", "name", 200, true);
+        name_ = field(core, "Display name", "Name", "name", 200, true);
         name_->setToolTip("The customer name shown on invoices and in customer lists.");
         company_ = field(core, "Company name", "Company name", "company_name");
         email_ = field(core, "Email", "Email", "email", 200, true);
@@ -101,7 +101,7 @@ class CustomerForm : public QWidget {
         UiStyle::button(add_contact_); contacts->addWidget(add_contact_, 0, Qt::AlignLeft);
         connect(add_contact_, &QPushButton::clicked, this, [this]() { add_contact({}); }); contacts->addStretch();
 
-        auto* pricing = page("Pricing", "Payment & pricing", "Set payment terms and optional prices just for this customer.");
+        auto* pricing = page("Pricing", "Payment & pricing", "Set payment terms and prices just for this customer.");
         preferences_ = new ClientPreferencesForm(this); pricing->addWidget(preferences_); pricing->addStretch();
 
         auto* notes = page("Notes", "Customer notes", "Keep useful background and reminders here. These notes do not appear on invoices.");
@@ -237,7 +237,7 @@ class CustomerForm : public QWidget {
         edit->setMaxLength(maximum); edit->setMinimumWidth(0);
         edit->setPlaceholderText(placeholder); edit->setAccessibleName(label);
         edit->setObjectName(legacy ? (editing_ ? "client_edit_" + key : "form_input") : "customer_" + key);
-        auto* caption = UiStyle::label(label, group); caption->setBuddy(control);
+        auto* caption = UiStyle::input_label(label, group, key == "name"); caption->setBuddy(control);
         layout->addWidget(caption); layout->addWidget(control); columns->add(group); return edit;
     }
     QWidget* address_card(const QString& title, const QString& prefix, QMap<QString, QLineEdit*>& fields) {

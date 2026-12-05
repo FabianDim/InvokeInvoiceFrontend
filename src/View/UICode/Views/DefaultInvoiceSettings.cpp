@@ -68,10 +68,10 @@ DefaultInvoiceSettings::DefaultInvoiceSettings(QWidget* parent) : QWidget(parent
     invoice_terms_->setProperty("role", "input");
     invoice_terms_->setFixedHeight(112);
     invoice_terms_->setTabChangesFocus(true);
-    auto* terms_label = UiStyle::label("Invoice terms (optional)", content);
+    auto* terms_label = UiStyle::input_label("Invoice terms", content);
     terms_label->setBuddy(invoice_terms_);
     form->addRow(terms_label, invoice_terms_);
-    auto* terms_help = UiStyle::label("Printed at the end of each invoice. Optional; up to 4,000 characters.", content, "body");
+    auto* terms_help = UiStyle::label("Printed at the end of each invoice. Up to 4,000 characters.", content, "body");
     terms_help->setWordWrap(true);
     form->addRow(QString{}, terms_help);
 
