@@ -1,3 +1,5 @@
+#include <QSettings>
+#include <QUuid>
 #include <optional>
 #include "Domain/Records/RecordDefinition.h"
 #include "Domain/Business/InvoicePreferences.h"
@@ -290,6 +292,7 @@ void ApiClient::set_offline(bool offline) {
 }
 
 void ApiClient::clear_session() {
+    sign_in_challenge_.clear();
     const auto old_demo = demo_token_;
     demo_token_.clear(); demo_id_.clear(); demo_created_.clear(); demo_expires_.clear();
     demo_deadline_ = QDeadlineTimer(0); demo_lease_ = QDeadlineTimer(0);
@@ -1010,76 +1013,88 @@ void ApiClient::post_resource(const QString& resource,
                 }
             });
 }
-void Infrastructure::Http::ApiClient::do_login(const QString& email, const QString& password, bool remember) {
-    Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.do_login");
-    if (offline_) {
-        if (!check_demo()) return;
-        emit login_failed("Exit offline mode to log in.");
-        return;
-    }
-    if (loginInProgress_) {
-        qCDebug(Infrastructure::Logging::auth) << "event=login.ignored reason=already_pending";
-        return;
-    }
+void ApiClient::do_login(const QString& email, const QString& password, bool remember) {
+    if (offline_) { emit login_failed("Exit demo mode to sign in."); return; }
+    if (loginInProgress_) return;
     clear_session();
-    loginInProgress_ = true;
-    const auto session = session_generation_;
-
-    QUrl url = baseUrl_;
-    url.setPath("/auth/login");
-    qCDebug(Infrastructure::Logging::http) << "Sending login request to";
-    auto request = make_request(url);
-
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setTransferTimeout(30000);
-
-    QJsonObject json;
-    json["email"] = email;
-    json["password"] = password;
-    json["remember"] = remember;
-    auto* reply = networkManager_->post(request, QJsonDocument(json).toJson());
-    Infrastructure::Logging::traceReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, email, session]() {
-        Infrastructure::Logging::RequestContext context(reply->request().rawHeader("X-Request-ID"));
-        reply->deleteLater();
-        if (session != session_generation_) return;
+    sign_in_challenge_.clear();
+    if (!keychain_) keychain_ = new Infrastructure::Security::KeyChainClass(this);
+    QSettings settings;
+    auto device = settings.value("security/deviceId").toString();
+    if (!QRegularExpression("^[a-f0-9]{32}$").match(device).hasMatch()) {
+        device = QUuid::createUuid().toString(QUuid::Id128);
+        settings.setValue("security/deviceId", device);
+    }
+    sign_in_key_ = "trusted-device/" + QString::fromLatin1(QCryptographicHash::hash(
+        (baseUrl_.toString() + "|" + email.trimmed().toLower()).toUtf8(), QCryptographicHash::Sha256).toHex());
+    QJsonObject body{{"email",email},{"password",password},{"deviceId",device},{"remember",remember}};
+    if (!remember) { sign_in_request("/auth/login",body,email); return; }
+    loginInProgress_ = true; emit sign_in_busy(true);
+    const auto generation = session_generation_;
+    keychain_->readKey(sign_in_key_).then(this,[this,body,email,generation](const QString& saved) mutable {
+        if (generation != session_generation_) return;
         loginInProgress_ = false;
-        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
-        if (reply->error() == QNetworkReply::NoError) {
-            const auto token = response.value("token").toString().toLatin1();
-            const auto identity = response.value("user").toObject();
-            if (!response.value("ok").toBool() || token.isEmpty() || identity.value("_id").toString().isEmpty()) {
-                emit login_failed("The server returned an invalid sign-in response. Please update the backend.");
-                reply->deleteLater();
-                return;
-            }
-            qCDebug(Infrastructure::Logging::auth) << "event=client.session.accepted";
-            session_token_ = token;
-            auto user = std::make_shared<User>(identity.value("email").toString().toStdString(), "");
-            user->setMongoUserID(identity.value("_id").toString().toStdString());
-            user->setFirstName(identity.value("firstName").toString().toStdString());
-            user->setLastName(identity.value("lastName").toString().toStdString());
-            if (account_manager_)
-                account_manager_->set_authenticated_user(std::move(user));
-            emit login_succeeded();
-        } else {
-            if (response.value("code").toString() == "email_verification_required") {
-                emit verification_required(email.trimmed().toLower());
-                return;
-            }
-            auto message = response.value("error").toString();
-            if (message.isEmpty()) {
-                message = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401
-                              ? "Invalid email or password"
-                              : reply->errorString();
-            }
-            emit login_failed(message);
-        }
+        if (QRegularExpression("^[a-f0-9]{64}$").match(saved).hasMatch()) body["trustedDeviceToken"] = saved;
+        sign_in_request("/auth/login",body,email);
     });
 }
-
-// Server listening at: "http://127.0.0.1:1234"
-// Sending login reques "http://127.0.0.1:1234/auth/login"
+void ApiClient::cancel_sign_in() {
+    clear_session(); sign_in_challenge_.clear(); emit sign_in_busy(false);
+}
+void ApiClient::verify_sign_in(const QString& code) {
+    if (sign_in_challenge_.isEmpty()) { emit login_failed("Start sign-in again for a new code."); return; }
+    sign_in_request("/auth/verify-login",
+        {{"challenge",sign_in_challenge_},{"code",code}});
+}
+void ApiClient::sign_in_request(const QString& path, const QJsonObject& payload, const QString& email) {
+    if (loginInProgress_ || offline_) return;
+    loginInProgress_ = true; emit sign_in_busy(true);
+    const auto generation = session_generation_;
+    auto url = baseUrl_; url.setPath(path);
+    auto request = make_request(url); request.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(30000);
+    auto* reply = networkManager_->post(request,QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    reply->setReadBufferSize(16385);
+    connect(reply,&QNetworkReply::readyRead,reply,[reply]() { if (reply->bytesAvailable() > 16384) reply->abort(); });
+    connect(reply,&QNetworkReply::finished,this,[this,reply,generation,email]() {
+        reply->deleteLater();
+        if (generation != session_generation_) return;
+        loginInProgress_ = false; emit sign_in_busy(false);
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
+            if (response.value("code").toString() == "email_verification_required") { emit verification_required(email.trimmed().toLower()); return; }
+            emit login_failed(response.value("error").toString("Sign-in is unavailable. Please try again.")); return;
+        }
+        accept_sign_in(response);
+    });
+}
+void ApiClient::accept_sign_in(const QJsonObject& response) {
+    const auto step = response.value("step").toString();
+    if (step == "email") {
+        const auto challenge = response.value("challenge").toString();
+        if (!QRegularExpression("^[a-f0-9]{64}$").match(challenge).hasMatch()) { emit login_failed("Invalid verification response. Please try again."); return; }
+        sign_in_challenge_ = challenge; emit sign_in_step(step); return;
+    }
+    const auto token = response.value("token").toString().toLatin1();
+    const auto identity = response.value("user").toObject();
+    if (!response.value("ok").toBool() || token.isEmpty() || identity.value("_id").toString().isEmpty()) {
+        emit login_failed("The server returned an invalid sign-in response. Please try again."); return;
+    }
+    const auto trusted = response.value("trustedDeviceToken").toString();
+    if (!sign_in_key_.isEmpty() && QRegularExpression("^[a-f0-9]{64}$").match(trusted).hasMatch()) {
+        if (!keychain_) keychain_ = new Infrastructure::Security::KeyChainClass(this);
+        keychain_->writeKey(sign_in_key_,trusted);
+    }
+    sign_in_challenge_.clear(); session_token_ = token;
+    auto user = std::make_shared<User>(identity.value("email").toString().toStdString(), "");
+    user->setMongoUserID(identity.value("_id").toString().toStdString());
+    user->setFirstName(identity.value("firstName").toString().toStdString());
+    user->setLastName(identity.value("lastName").toString().toStdString());
+    if (account_manager_) account_manager_->set_authenticated_user(std::move(user));
+    emit login_succeeded();
+}
 
 void ApiClient::save_invoice_settings(const QJsonObject& settings) {
     if (!Domain::Invoices::valid_filename_setting(settings)) {

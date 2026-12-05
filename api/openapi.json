@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Invoke Invoice hosted demo PDF",
-    "version": "1.0.0"
+    "title": "Invoke Invoice API",
+    "version": "1.1.0"
   },
   "servers": [
     {
@@ -490,6 +490,232 @@
         "responses": {
           "200": {
             "description": "Token revoked; Cache-Control: no-store."
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "beginSignIn",
+        "security": [],
+        "description": "Email-only sign-in. Maximum JSON body: 4096 bytes. All replies use Cache-Control: no-store. No phone verification is required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "description": "At most 72 UTF-8 bytes. Always checked, including trusted-device sign-in."
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$",
+                    "description": "Random installation ID; not a hardware fingerprint."
+                  },
+                  "remember": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "trustedDeviceToken": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified account session. Optional device grant is issued only after email verification and expires after a fixed 30 days.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "token",
+                    "user"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Account bearer session; never use a pending challenge as this token."
+                    },
+                    "user": {
+                      "type": "object"
+                    },
+                    "trustedDeviceToken": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "trustedDeviceExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or exhausted request. No session is issued."
+          },
+          "401": {
+            "description": "Invalid password or password changed during sign-in."
+          },
+          "429": {
+            "description": "Rate limit reached. Retry-After specifies seconds.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email or account service unavailable. Verification is never bypassed."
+          },
+          "202": {
+            "description": "Password accepted; email verification is still required. Challenge expires after 600 seconds, with five attempts. Resend by starting login again (one per minute, five per account per hour).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "step",
+                    "challenge",
+                    "expiresIn",
+                    "resendAfter"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "step": {
+                      "const": "email"
+                    },
+                    "challenge": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "expiresIn": {
+                      "const": 600
+                    },
+                    "resendAfter": {
+                      "const": 60
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signup email activation required; code=email_verification_required."
+          }
+        }
+      }
+    },
+    "/auth/verify-login": {
+      "post": {
+        "operationId": "verifySignInEmail",
+        "security": [],
+        "description": "Email-only sign-in. Maximum JSON body: 4096 bytes. All replies use Cache-Control: no-store. No phone verification is required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified account session. Optional device grant is issued only after email verification and expires after a fixed 30 days.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "token",
+                    "user"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "Account bearer session; never use a pending challenge as this token."
+                    },
+                    "user": {
+                      "type": "object"
+                    },
+                    "trustedDeviceToken": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "trustedDeviceExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or exhausted request. No session is issued."
+          },
+          "401": {
+            "description": "Invalid password or password changed during sign-in."
+          },
+          "429": {
+            "description": "Rate limit reached. Retry-After specifies seconds.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email or account service unavailable. Verification is never bypassed."
           }
         }
       }

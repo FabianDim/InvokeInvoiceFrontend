@@ -53,5 +53,6 @@ class SignupPage : public QWidget {
     int resend_remaining_ = 0;
     bool verification_pending_ = false;
     QString code_requested_for_;
+    QString verification_address_;
 };
 } // namespace App::Views

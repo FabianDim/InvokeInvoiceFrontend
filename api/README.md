@@ -60,10 +60,16 @@ again. Changing session, business or invoice invalidates pending export results.
 
 ## Account routes
 
-`POST /auth/login` accepts `email` and `password`, returning `ok`, `token`, and `user`
-(including `_id`). Send `Authorization: Bearer <token>` for protected routes.
-Tokens expire after eight hours and are revoked by `POST /auth/logout`.
-`POST /auth/signup` creates an account. The desktop keeps tokens in memory.
+`POST /auth/login` checks the password and normally returns HTTP 202 with an email
+sign-in challenge. Submit the six-digit code to `POST /auth/verify-login` to receive
+`ok`, `token`, and `user` (including `_id`). A valid 30-day device grant allows login
+to return the session directly after checking the password. Phone verification is
+not enabled. See [authentication.md](authentication.md) for the full flow and limits.
+
+Send `Authorization: Bearer <token>` for protected routes. Sessions expire after
+eight hours and are revoked by `POST /auth/logout`. `POST /auth/signup` creates an
+account that requires signup email verification before sign-in. The desktop keeps
+account sessions in memory and optional device trust in the OS credential store.
 
 | Method | Route | Purpose |
 | --- | --- | --- |

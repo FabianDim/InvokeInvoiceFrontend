@@ -59,6 +59,10 @@ AppController::AppController(App::Views::MainWindow* main,
     QObject::connect(
         main_->login_page(), &App::Views::LoginPage::login_requested, api_, &Infrastructure::Http::ApiClient::do_login);
     QObject::connect(main_->login_page(), &App::Views::LoginPage::navigate_to, this, &AppController::page_navigation);
+    connect(main_->login_page(), &App::Views::LoginPage::verify_requested, api_, &Infrastructure::Http::ApiClient::verify_sign_in);
+    connect(main_->login_page(), &App::Views::LoginPage::verification_cancelled, api_, &Infrastructure::Http::ApiClient::cancel_sign_in);
+    connect(api_, &Infrastructure::Http::ApiClient::sign_in_step, main_->login_page(), &App::Views::LoginPage::show_verification);
+    connect(api_, &Infrastructure::Http::ApiClient::sign_in_busy, main_->login_page(), &App::Views::LoginPage::set_busy);
     QObject::connect(main_->signup_page(), &App::Views::SignupPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(main_->landing_page(), &App::Views::LandingPage::navigate_to, this, [this](Page page) {
         if (page == Page::Signup)
@@ -90,6 +94,7 @@ AppController::AppController(App::Views::MainWindow* main,
                      main_->signup_page(),
                      [this](const QString& message) { main_->signup_page()->set_status(message); });
     QObject::connect(api_, &Infrastructure::Http::ApiClient::login_succeeded, this, [this]() {
+        main_->login_page()->reset_verification();
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
         api_->get_business_list();
         page_navigation(Page::Dashboard);
@@ -111,7 +116,7 @@ AppController::AppController(App::Views::MainWindow* main,
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::login_failed,
                      main_->login_page(),
-                     [this](const QString& message) { main_->login_page()->set_status(message); });
+                     [this](const QString& message) { main_->login_page()->show_error(message); });
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::business_list_received,
                      main_->dashboard_page(),
@@ -247,6 +252,7 @@ void AppController::start_offline() {
     for (auto* button : main_->findChildren<QPushButton*>("offline_invoice_button")) {
         button->setEnabled(false); button->setText("Starting demo...");
     }
+    main_->login_page()->reset_verification();
     api_->set_offline(true);
 }
 
