@@ -105,3 +105,10 @@ QScrollBar::handle:horizontal { background: #b8c5aa; border-radius: 5px; min-wid
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { color: #fffefa; background: #20362e; border: none; padding: 8px; }
+
+/* Account feedback uses the brand palette and inherited application font. */
+QFrame#page_card QWidget#sign_in_feedback { background: #fff4e5; border-radius: 8px; }
+QLabel#sign_in_feedback_text { color: #805125; background: transparent; }
+QLabel#sign_in_feedback_icon { background: transparent; }
+QProgressBar#sign_in_progress { border: 0; border-radius: 2px; background: #e6edda; }
+QProgressBar#sign_in_progress::chunk { background: #395541; border-radius: 2px; }

@@ -87,6 +87,7 @@ void SignupPage::create_page_layout() {
     verification_email_->setPlaceholderText("Email");
     verification_email_->setAccessibleName("Email address");
     verification_email_->setMaxLength(254);
+    verification_email_->setReadOnly(true);
     code_input_ = new QLineEdit(this);
     code_input_->setObjectName("verification_code");
     code_input_->setPlaceholderText("Six-digit code");
@@ -112,23 +113,23 @@ void SignupPage::create_page_layout() {
     layout->addWidget(verification_form_);
     verification_form_->hide();
     connect(verify_button_, &QPushButton::clicked, this, [this]() {
-        if (verification_email_->text().trimmed().isEmpty() || !code_input_->hasAcceptableInput()) {
+        if (verification_address_.isEmpty() || !code_input_->hasAcceptableInput()) {
             set_status("Enter your email and six-digit code."); return;
         }
         set_status("Verifying your email...");
         verification_pending_ = true;
         verification_email_->setEnabled(false); code_input_->setEnabled(false);
         verify_button_->setEnabled(false); resend_button_->setEnabled(false);
-        emit verification_requested(verification_email_->text().trimmed().toLower(), code_input_->text());
+        emit verification_requested(verification_address_, code_input_->text());
     });
     connect(code_input_, &QLineEdit::returnPressed, verify_button_, &QPushButton::click);
     connect(resend_button_, &QPushButton::clicked, this, [this]() {
-        if (verification_email_->text().trimmed().isEmpty()) { set_status("Enter your email address."); return; }
+        if (verification_address_.isEmpty()) { set_status("Enter your email address."); return; }
         set_status(code_requested_for_.isEmpty() ? "Sending a code..." : "Requesting another code...");
         verification_pending_ = true;
         verification_email_->setEnabled(false); code_input_->setEnabled(false);
         verify_button_->setEnabled(false); resend_button_->setEnabled(false);
-        emit resend_requested(verification_email_->text().trimmed().toLower());
+        emit resend_requested(verification_address_);
     });
     resend_timer_ = new QTimer(this);
     resend_timer_->setInterval(1000);
@@ -151,13 +152,7 @@ void SignupPage::create_page_layout() {
 
     connect(create, &QPushButton::clicked, this, &SignupPage::submit_signup);
     connect(back, &QPushButton::clicked, this, [this]() { reset_form(); emit navigate_to(Page::Login); });
-    connect(verification_email_, &QLineEdit::textEdited, this, [this](const QString& email) {
-        if (email.trimmed().toLower() != code_requested_for_) {
-            reset_code_request();
-            code_input_->clear();
-            set_status("");
-        }
-    });
+
 }
 
 void SignupPage::submit_signup() {
@@ -202,18 +197,22 @@ void SignupPage::set_status(const QString& message) {
     status_label_->setVisible(!message.isEmpty());
 }
 void SignupPage::show_verification(const QString& email) {
+    if (email.trimmed().isEmpty()) {
+        reset_form(); set_status("Enter your account email above, then choose Verify an existing account.");
+        email_input_->setFocus(); return;
+    }
+    verification_address_ = email.trimmed().toLower();
     eyebrow_label_->setText("EMAIL VERIFICATION");
     title_label_->setText("Verify your email");
     reset_code_request();
     signup_form_->hide(); signup_actions_->hide(); verification_form_->show();
-    verification_email_->setText(email); code_input_->clear();
+    verification_email_->setText(verification_address_); code_input_->clear();
     password_input_->clear(); confirm_password_input_->clear();
     set_status("");
-    if (email.isEmpty()) verification_email_->setFocus();
-    else resend_button_->setFocus();
+    resend_button_->setFocus();
 }
 void SignupPage::code_sent() {
-    code_requested_for_ = verification_email_->text().trimmed().toLower();
+    code_requested_for_ = verification_address_;
     subtitle_label_->setText("Enter the six-digit code from your email. Each code expires after 10 minutes.");
     set_status("If your account needs verification, a code will arrive shortly. Check your inbox and spam folder, and use the latest code. If it doesn't arrive, try again later.");
     resend_remaining_ = 60;
@@ -229,6 +228,7 @@ void SignupPage::reset_code_request() {
     subtitle_label_->setText("Send a code to your account email, then enter it below. Codes expire after 10 minutes.");
 }
 void SignupPage::reset_form() {
+    verification_address_.clear(); verification_email_->clear();
     reset_code_request();
     eyebrow_label_->setText("A FRESH START");
     title_label_->setText("Create your account");

@@ -9,6 +9,9 @@
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTimer>
+#include <QProgressBar>
+#include <QPropertyAnimation>
+#include <QFontDatabase>
 #include <QtTest>
 #include "View/UICode/Views/SignupPage.h"
 #include "View/UICode/Views/LoginPage.h"
@@ -190,6 +193,33 @@ class FrontendSessionTests : public QObject {
         page.reset_verification(); QVERIFY(!code->isVisible()); QVERIFY(code->text().isEmpty());
         QVERIFY(!page.findChild<QLineEdit*>("sign_in_phone"));
     }
+    void repeated_login_errors_restart_visual_feedback() {
+#ifdef Q_OS_WIN
+        QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR") + "/Fonts/segoeui.ttf");
+        QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR") + "/Fonts/segoeuib.ttf");
+#endif
+        App::Views::LoginPage page; page.resize(800,700);
+        QFile stylesheet(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../forms/UI/Global.qss");
+        QVERIFY(stylesheet.open(QIODevice::ReadOnly)); page.setStyleSheet(QString::fromUtf8(stylesheet.readAll()));
+        page.show();
+        auto* progress=page.findChild<QProgressBar*>("sign_in_progress");
+        auto* feedback=page.findChild<QLabel*>("sign_in_feedback_text");
+        auto* icon=page.findChild<QLabel*>("sign_in_feedback_icon");
+        auto* animation=page.findChild<QPropertyAnimation*>("sign_in_feedback_animation");
+        auto* button=page.findChild<QPushButton*>("login_button_");
+        QVERIFY(progress); QVERIFY(feedback); QVERIFY(icon); QVERIFY(animation); QVERIFY(button);
+        for (int attempt=0;attempt<2;++attempt) {
+            button->click(); QVERIFY(progress->isVisible()); QVERIFY(!button->isEnabled());
+            QCOMPARE(button->text(), "Signing in..."); QVERIFY(!feedback->isVisible());
+            page.show_error("Invalid email or password.");
+            QVERIFY(!progress->isVisible()); QVERIFY(button->isEnabled()); QVERIFY(icon->isVisible());
+            QCOMPARE(feedback->text(), "Invalid email or password.");
+            QCOMPARE(animation->state(), QAbstractAnimation::Running);
+            QTRY_COMPARE(animation->state(), QAbstractAnimation::Stopped);
+        }
+        if (const auto capture=qEnvironmentVariable("INVOICE_TEST_FEEDBACK_CAPTURE"); !capture.isEmpty())
+            QVERIFY(page.grab().save(capture));
+    }
     void demo_cannot_start_without_backend_verification() {
         SessionServer server; server.demo.status = StatusCode::ServiceUnavailable; QVERIFY(server.start());
         ApiClient api(server.url(), nullptr);
@@ -349,9 +379,11 @@ class FrontendSessionTests : public QObject {
         QVERIFY(existing); QVERIFY(title); QVERIFY(back);
         QVERIFY(existing->isVisible());
         existing->click();
+        QVERIFY(existing->isVisible()); // Choose an address before entering the locked verification screen.
+        QCOMPARE(title->text(), "Create your account");
+        page.show_verification("person@example.invalid");
         QVERIFY(!existing->isVisible());
         QCOMPARE(title->text(), "Verify your email");
-        page.show_verification("person@example.invalid");
         auto* code = page.findChild<QLineEdit*>("verification_code");
         auto* verify = page.findChild<QPushButton*>("verify_email_button");
         auto* resend = page.findChild<QPushButton*>("resend_code_button");
@@ -389,10 +421,11 @@ class FrontendSessionTests : public QObject {
         email->setFocus();
         email->selectAll();
         QTest::keyClicks(email, "other@example.invalid");
-        QCOMPARE(resend->text(), "Send code");
-        QVERIFY(resend->isEnabled());
-        QVERIFY(code->text().isEmpty());
-        QCOMPARE(requested.count(), 1); // Editing an address never sends an email.
+        QVERIFY(email->isReadOnly());
+        QCOMPARE(email->text(), "person@example.invalid");
+        QCOMPARE(resend->text(), "Resend code (60s)");
+        QVERIFY(!resend->isEnabled());
+        QCOMPARE(requested.count(), 1); // Typing cannot retarget or reset a verification challenge.
         page.code_sent(); // Also covers automatic delivery following signup.
         QCOMPARE(resend->text(), "Resend code (60s)");
         page.reset_form(); QVERIFY(code->text().isEmpty());

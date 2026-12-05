@@ -6,6 +6,10 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <QRegularExpressionValidator>
+#include <QProgressBar>
+#include <QPropertyAnimation>
+#include <QGraphicsOpacityEffect>
+#include <QStyle>
 #include "View/UiStyle.h"
 using namespace App::Views;
 
@@ -37,6 +41,7 @@ void LoginPage::createPageLayout() {
     password_input_->setProperty("role", "input");
     login_button_ = new QPushButton("Login", button_layout_);
     status_label_ = UiStyle::label("", button_layout_, "status");
+    status_label_->setObjectName("sign_in_feedback_text");
     status_label_->hide();
     login_button_->setObjectName("login_button_");
     UiStyle::button(login_button_, "primary");
@@ -118,7 +123,8 @@ void LoginPage::createPageLayout() {
     UiStyle::button(verify_button_, "primary");
     verification_layout->addWidget(verify_button_);
     connect(verify_button_, &QPushButton::clicked, this, [this]() {
-        if (code_input_->text().size() != 6) { set_status("Enter the six-digit code."); return; }
+        if (code_input_->text().size() != 6) { show_error("Enter the six-digit code."); return; }
+        set_busy(true);
         emit verify_requested(code_input_->text());
     });
     connect(code_input_, &QLineEdit::returnPressed, verify_button_, &QPushButton::click);
@@ -128,6 +134,27 @@ void LoginPage::createPageLayout() {
     connect(restart, &QPushButton::clicked, this, [this]() { emit verification_cancelled(); reset_verification(); });
     verification_->hide();
     inner_layout_->addWidget(verification_);
+    sign_in_progress_ = new QProgressBar(parent_widget_);
+    sign_in_progress_->setObjectName("sign_in_progress");
+    sign_in_progress_->setAccessibleName("Signing in. Please wait.");
+    sign_in_progress_->setRange(0, 0); sign_in_progress_->setTextVisible(false);
+    sign_in_progress_->setFixedHeight(5); sign_in_progress_->hide();
+    inner_layout_->addWidget(sign_in_progress_);
+    status_container_ = new QWidget(parent_widget_);
+    status_container_->setObjectName("sign_in_feedback");
+    auto* feedback_row = new QHBoxLayout(status_container_);
+    feedback_row->setContentsMargins(12, 10, 12, 10); feedback_row->setSpacing(10);
+    status_icon_ = new QLabel(status_container_);
+    status_icon_->setObjectName("sign_in_feedback_icon");
+    status_icon_->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(20, 20));
+    status_icon_->setFixedSize(20, 20); status_icon_->hide();
+    feedback_row->addWidget(status_icon_); feedback_row->addWidget(status_label_, 1);
+    auto* opacity = new QGraphicsOpacityEffect(status_container_);
+    status_container_->setGraphicsEffect(opacity);
+    feedback_animation_ = new QPropertyAnimation(opacity, "opacity", this);
+    feedback_animation_->setObjectName("sign_in_feedback_animation");
+    feedback_animation_->setDuration(320); feedback_animation_->setStartValue(0.35); feedback_animation_->setEndValue(1.0);
+    status_container_->hide(); inner_layout_->addWidget(status_container_);
     auto* offline = new QPushButton("Try a demo invoice", this);
     offline->setObjectName("offline_invoice_button");
     UiStyle::button(offline);
@@ -138,7 +165,7 @@ void LoginPage::createPageLayout() {
     demo_hint->setAlignment(Qt::AlignLeft);
     inner_layout_->addWidget(demo_hint);
     connect(offline, &QPushButton::clicked, this, &LoginPage::offline_requested);
-    inner_layout_->addWidget(status_label_);
+
 }
 
 void LoginPage::on_login_clicked() {
@@ -146,14 +173,23 @@ void LoginPage::on_login_clicked() {
     QString password = password_input_->text();
     const QString trimmed_email = email.trimmed();
     qCDebug(Infrastructure::Logging::auth) << "event=ui.login.submitted";
+    set_busy(true);
     emit login_requested(trimmed_email, password, remember_me_->isChecked());
 
     password_input_->selectAll();
 }
 
 void LoginPage::set_status(const QString& message) {
+    feedback_animation_->stop();
+    static_cast<QGraphicsOpacityEffect*>(status_container_->graphicsEffect())->setOpacity(1.0);
+    status_icon_->hide();
     UiStyle::message(status_label_, message);
-    status_label_->setVisible(!message.isEmpty());
+    status_container_->setVisible(!message.isEmpty());
+}
+void LoginPage::show_error(const QString& message) {
+    set_busy(false); set_status(message);
+    status_icon_->setVisible(!message.isEmpty());
+    if (!message.isEmpty()) feedback_animation_->start();
 }
 void LoginPage::show_verification(const QString& step) {
     if (step != "email") return;
@@ -164,6 +200,11 @@ void LoginPage::show_verification(const QString& step) {
 }
 void LoginPage::set_busy(bool busy) {
     login_button_->setEnabled(!busy); verify_button_->setEnabled(!busy);
+    login_button_->setText(busy ? "Signing in..." : "Login");
+    verify_button_->setText(busy ? "Checking code..." : "Verify and continue");
+    email_input_->setEnabled(!busy); password_input_->setEnabled(!busy); code_input_->setEnabled(!busy);
+    sign_in_progress_->setVisible(busy);
+    if (busy) set_status("");
 }
 void LoginPage::reset_verification() {
     code_input_->clear(); password_input_->clear(); verification_->hide();

@@ -9,6 +9,8 @@
 #include "Infrastructure/Enums/RouteEnums.h"
 
 class QLabel;
+class QProgressBar;
+class QPropertyAnimation;
 
 namespace App {
 namespace Views {
@@ -20,6 +22,7 @@ class LoginPage : public QWidget {
 
   public slots:
     void set_status(const QString& message);
+    void show_error(const QString& message);
     void show_verification(const QString& step);
     void set_busy(bool busy);
     void reset_verification();
@@ -47,6 +50,10 @@ class LoginPage : public QWidget {
 
     QPushButton* login_button_;
     QLabel* status_label_;
+    QWidget* status_container_;
+    QLabel* status_icon_;
+    QProgressBar* sign_in_progress_;
+    QPropertyAnimation* feedback_animation_;
     QWidget* verification_;
     QLabel* verification_hint_;
     QLineEdit* code_input_;

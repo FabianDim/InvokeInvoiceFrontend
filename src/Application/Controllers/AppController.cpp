@@ -116,7 +116,7 @@ AppController::AppController(App::Views::MainWindow* main,
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::login_failed,
                      main_->login_page(),
-                     [this](const QString& message) { main_->login_page()->set_status(message); });
+                     [this](const QString& message) { main_->login_page()->show_error(message); });
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::business_list_received,
                      main_->dashboard_page(),
