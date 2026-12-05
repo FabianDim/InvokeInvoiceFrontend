@@ -1,5 +1,6 @@
 #include "Infrastructure/Updates/UpdateController.h"
 #include "Infrastructure/Updates/UpdateStore.h"
+#include "Infrastructure/Updates/UpdateInstall.h"
 #include "Infrastructure/Logging/Logging.h"
 #include <QApplication>
 #include <QCommandLineParser>
@@ -14,8 +15,11 @@
 #include <cstdio>
 
 int main(int argc, char* argv[]) {
+    bool installing = false;
+    for (int index = 1; index < argc; ++index)
+        if (QString::fromLocal8Bit(argv[index]) == "--apply-update-target") installing = true;
     for (int index = 1; index + 1 < argc; ++index) {
-        if (QString::fromLocal8Bit(argv[index]) == "--update-wait-pid") {
+        if (!installing && QString::fromLocal8Bit(argv[index]) == "--update-wait-pid") {
             bool valid = false;
             const auto pid = QString::fromLocal8Bit(argv[index + 1]).toLongLong(&valid);
             if (!valid || !Infrastructure::Updates::wait_for_launcher(pid)) return EXIT_FAILURE;
@@ -31,6 +35,10 @@ int main(int argc, char* argv[]) {
     QCommandLineOption waitOption("update-wait-pid", "Wait for the previous application instance to exit.", "pid");
     waitOption.setFlags(QCommandLineOption::HiddenFromHelp);
     commandLine.addOption(waitOption);
+    for (const auto* name : {"apply-update-target", "apply-update-version", "apply-update-sha", "update-cleanup"}) {
+        QCommandLineOption option(name, "Internal update operation.", "value");
+        option.setFlags(QCommandLineOption::HiddenFromHelp); commandLine.addOption(option);
+    }
     commandLine.addOption({"no-update-handoff", "Run this executable directly, bypassing the cached update (recovery)."});
     commandLine.addOption({"development", "Run the local build without cached updates or release update checks."});
     QCommandLineOption selfCheckOption("update-self-check",
@@ -38,6 +46,10 @@ int main(int argc, char* argv[]) {
     selfCheckOption.setFlags(QCommandLineOption::HiddenFromHelp);
     commandLine.addOption(selfCheckOption);
     commandLine.process(app);
+    if (commandLine.isSet("apply-update-target"))
+        return Infrastructure::Updates::run_install_helper(commandLine.value("apply-update-target"),
+            commandLine.value("apply-update-version"), commandLine.value("apply-update-sha").toLatin1(),
+            commandLine.value(waitOption).toLongLong());
     if (commandLine.isSet("update-self-check")) {
         // Written explicitly to stdout because Qt sends --version output to stderr.
         const auto report = QByteArray("InvokeInvoiceSystem ") + QCoreApplication::applicationVersion().toUtf8() + '\n';
@@ -45,6 +57,7 @@ int main(int argc, char* argv[]) {
         std::fflush(stdout);
         return EXIT_SUCCESS;
     }
+    if (commandLine.isSet("update-cleanup")) Infrastructure::Updates::cleanup_update_stage(commandLine.value("update-cleanup"));
     const bool development = INVOICE_DEVELOPMENT_BUILD || commandLine.isSet("development");
     if (!development && !commandLine.isSet("no-update-handoff") && Infrastructure::Updates::launch_cached_update()) return EXIT_SUCCESS;
     Infrastructure::Logging::initialize(true);
