@@ -45,6 +45,7 @@ add_library(frontend_core OBJECT
     src/Infrastructure/Updates/UpdateDownload.cpp
     src/Infrastructure/Updates/UpdateSecurity.cpp
     src/Infrastructure/Updates/UpdateStore.cpp
+    src/Infrastructure/Updates/UpdateInstall.cpp
     include/Application/Accounts/FrontendAccountSession.h
     include/Application/Auth/ISessionManager.h
     include/Application/Auth/QSettingsSessionManager.h
@@ -75,6 +76,7 @@ add_library(frontend_core OBJECT
     include/Infrastructure/Updates/UpdateDownload.h
     include/Infrastructure/Updates/UpdateSecurity.h
     include/Infrastructure/Updates/UpdateStore.h
+    include/Infrastructure/Updates/UpdateInstall.h
     include/pch.h
     include/Utils/BusinessLogo.h
     include/Utils/DateUtil.h
@@ -143,6 +145,11 @@ if(BUILD_TESTING)
         target_link_libraries(${suite}Tests PRIVATE frontend_core Qt6::Test Qt6::HttpServer)
         register_invoice_test(${suite} ${suite}Tests local)
     endforeach()
+    if(WIN32)
+        add_executable(UpdateInstallProbe tests/UpdateInstallProbe.cpp)
+        target_link_libraries(UpdateInstallProbe PRIVATE frontend_core)
+        add_dependencies(UpdateTests UpdateInstallProbe)
+    endif()
     add_custom_target(all-tests DEPENDS BusinessSessionTests FrontendSessionTests LoggingTests UpdateTests InvokeInvoiceSystem)
     if(WIN32)
         add_test(NAME WindowsDesktopStartup COMMAND InvokeInvoiceSystem --version)

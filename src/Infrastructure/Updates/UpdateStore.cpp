@@ -35,6 +35,7 @@ bool valid_directory_name(const QString& name) {
 }
 }
 QString update_root() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/updates"; }
+bool safe_update_directory(const QString& directory) { return safe_directory(directory); }
 QString active_directory(const QString& root) {
     if (!safe_directory(root)) return {};
     const auto name = QString::fromUtf8(read_bounded(root + "/active", 100));
@@ -58,10 +59,15 @@ Manifest verify_staged(const QString& directory, const QString& current, bool fr
     if (!verify_file(directory + "/application.exe", manifest)) throw std::runtime_error("The downloaded update did not match its signed checksum.");
     return manifest;
 }
-bool launch_verified(const QString& directory, const Manifest& manifest, qint64 wait_for_pid) {
+bool launch_verified(const QString& directory, const Manifest& manifest, qint64 wait_for_pid,
+    const QStringList& extra_arguments, qint64* child_pid) {
+    return launch_verified_executable(directory + "/application.exe", manifest, wait_for_pid, extra_arguments, child_pid);
+}
+bool launch_verified_executable(const QString& path, const Manifest& manifest, qint64 wait_for_pid,
+    const QStringList& extra_arguments, qint64* child_pid) {
 #ifdef Q_OS_WIN
+    const auto directory = QFileInfo(path).absolutePath();
     if (!safe_directory(directory)) return false;
-    const auto path = directory + "/application.exe";
     // Deny writes and deletion between hashing and CreateProcess. The running image
     // remains protected by the Windows loader after this handle is closed.
     HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ, FILE_SHARE_READ,
@@ -75,13 +81,13 @@ bool launch_verified(const QString& directory, const Manifest& manifest, qint64 
         auto env = QProcessEnvironment::systemEnvironment();
         env.remove("QT_PLUGIN_PATH"); env.remove("QT_QPA_PLATFORM_PLUGIN_PATH"); env.insert("QT_QPA_PLATFORM", "windows");
         process.setProcessEnvironment(env);
-        process.setArguments({"--update-wait-pid", QString::number(wait_for_pid)});
-        started = process.startDetached();
+        process.setArguments(QStringList{"--update-wait-pid", QString::number(wait_for_pid)} + extra_arguments);
+        started = process.startDetached(child_pid);
     }
     CloseHandle(file);
     return started;
 #else
-    Q_UNUSED(directory); Q_UNUSED(manifest); Q_UNUSED(wait_for_pid);
+    Q_UNUSED(path); Q_UNUSED(manifest); Q_UNUSED(wait_for_pid); Q_UNUSED(extra_arguments); Q_UNUSED(child_pid);
     return false;
 #endif
 }

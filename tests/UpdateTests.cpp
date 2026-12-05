@@ -1,6 +1,10 @@
 #include "Infrastructure/Updates/UpdateDownload.h"
 #include "Infrastructure/Updates/UpdateSecurity.h"
 #include "Infrastructure/Updates/UpdateStore.h"
+#include "Infrastructure/Updates/UpdateInstall.h"
+#include <QLockFile>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QtTest>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -14,6 +18,10 @@
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 using namespace Infrastructure::Updates;
 
@@ -486,6 +494,123 @@ class UpdateTests : public QObject {
         QVERIFY(parsed);
         QCOMPARE(EVP_PKEY_id(parsed), EVP_PKEY_ED25519);
         EVP_PKEY_free(parsed);
+    }
+
+    void replacement_reuses_the_same_path_and_removes_its_backup_after_success() {
+        QTemporaryDir root; QTemporaryDir stage;
+        const auto target = root.filePath("Invoke with spaces.exe");
+        QVERIFY(write_file(target, "old application"));
+        QVERIFY(write_file(stage.filePath("application.exe"), "new application"));
+        const auto old = executable_digest(target);
+        Manifest manifest; manifest.size = 15; manifest.sha256 = executable_digest(stage.filePath("application.exe"));
+        int starts = 0;
+        replace_executable(stage.path(), target, old, manifest, [&] { ++starts; return read_bounded(target, 100) == "new application"; });
+        QCOMPARE(starts, 1); QCOMPARE(read_bounded(target, 100), QByteArray("new application"));
+        QCOMPARE(QDir(root.path()).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"Invoke with spaces.exe"});
+    }
+
+    void failed_startup_restores_the_original_app_and_cached_metadata() {
+        QTemporaryDir root; QTemporaryDir stage;
+        const auto cached = root.filePath("release-ABC123"); QVERIFY(QDir().mkpath(cached));
+        const auto target = cached + "/application.exe";
+        QVERIFY(write_file(target, "old application"));
+        QVERIFY(write_file(cached + "/manifest.json", "old metadata"));
+        QVERIFY(write_file(cached + "/manifest.sig", "old signature"));
+        set_active_directory(root.path(), cached);
+        QVERIFY(write_file(stage.filePath("application.exe"), "new application"));
+        QVERIFY(write_file(stage.filePath("manifest.json"), "new metadata"));
+        QVERIFY(write_file(stage.filePath("manifest.sig"), "new signature"));
+        const auto old = executable_digest(target);
+        Manifest manifest; manifest.size = 15; manifest.sha256 = executable_digest(stage.filePath("application.exe"));
+        QVERIFY_EXCEPTION_THROWN(replace_executable(stage.path(), target, old, manifest, [] { return false; }, root.path()), std::runtime_error);
+        QCOMPARE(read_bounded(target, 100), QByteArray("old application"));
+        QCOMPARE(read_bounded(cached + "/manifest.json", 100), QByteArray("old metadata"));
+        QCOMPARE(read_bounded(cached + "/manifest.sig", 100), QByteArray("old signature"));
+        replace_executable(stage.path(), target, old, manifest, [] { return true; }, root.path());
+        QCOMPARE(read_bounded(target, 100), QByteArray("new application"));
+        QCOMPARE(read_bounded(cached + "/manifest.json", 100), QByteArray("new metadata"));
+        QCOMPARE(QDir(active_directory(root.path())), QDir(cached));
+    }
+
+    void changed_tampered_and_busy_update_destinations_are_left_unchanged() {
+        QTemporaryDir root; QTemporaryDir stage;
+        const auto target = root.filePath("Invoke.exe");
+        QVERIFY(write_file(target, "old application"));
+        QVERIFY(write_file(stage.filePath("application.exe"), "new application"));
+        const auto old = executable_digest(target);
+        Manifest manifest; manifest.size = 15; manifest.sha256 = executable_digest(stage.filePath("application.exe"));
+        int starts = 0; const auto launch = [&] { ++starts; return true; };
+        QVERIFY_EXCEPTION_THROWN(replace_executable(stage.path(), target, QByteArray(64, '0'), manifest, launch), std::runtime_error);
+        auto corrupt = manifest; corrupt.sha256 = QByteArray(64, '0');
+        QVERIFY_EXCEPTION_THROWN(replace_executable(stage.path(), target, old, corrupt, launch), std::runtime_error);
+        QLockFile lock(target + ".invoke-update.lock"); QVERIFY(lock.tryLock());
+        QVERIFY_EXCEPTION_THROWN(replace_executable(stage.path(), target, old, manifest, launch), std::runtime_error);
+        lock.unlock();
+#ifdef Q_OS_WIN
+        const auto handle = CreateFileW(reinterpret_cast<LPCWSTR>(target.utf16()), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(handle != INVALID_HANDLE_VALUE);
+        bool refused = false;
+        try { replace_executable(stage.path(), target, old, manifest, launch); } catch (const std::exception&) { refused = true; }
+        CloseHandle(handle); QVERIFY(refused);
+#endif
+        QCOMPARE(starts, 0); QCOMPARE(read_bounded(target, 100), QByteArray("old application"));
+        QVERIFY(executable_digest(root.filePath("missing.exe")).isEmpty());
+        QVERIFY(write_file(root.filePath("notes.txt"), "not an app"));
+        QVERIFY(executable_digest(root.filePath("notes.txt")).isEmpty());
+    }
+
+    void windows_helper_waits_replaces_restarts_same_path_and_cleans_staging_data() {
+        QTest::addColumn<bool>("bad_signature"); QTest::addColumn<bool>("wrong_target");
+        QTest::newRow("replace-and-restart") << false << false;
+        QTest::newRow("reject-tampered-signature") << true << false;
+        QTest::newRow("reject-unrelated-destination") << false << true;
+    }
+
+    void windows_helper_waits_replaces_restarts_same_path_and_cleans_staging() {
+#ifdef Q_OS_WIN
+        QFETCH(bool, bad_signature); QFETCH(bool, wrong_target);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto stage = root.filePath("release-ABC123"); QVERIFY(QDir().mkpath(stage));
+        const auto target = root.filePath("Invoke with spaces.exe");
+        const auto probe = QCoreApplication::applicationDirPath() + "/UpdateInstallProbe.exe";
+        QVERIFY(QFile::copy(probe, target)); QVERIFY(QFile::copy(probe, stage + "/application.exe"));
+        TestKey key; QVERIFY(key.generate()); QVERIFY(write_file(root.filePath("test-public.pem"), key.public_pem));
+        auto metadata = valid_manifest(QDateTime::currentDateTimeUtc()); metadata.version = "0.9.1";
+        metadata.asset = "InvokeInvoiceSystem-0.9.1-windows-x64.exe";
+        metadata.size = QFileInfo(probe).size(); metadata.sha = QString::fromLatin1(executable_digest(probe));
+        const auto json = to_json(metadata);
+        auto signature = key.sign(json); if (bad_signature) signature[0] = char(signature[0] ^ 1);
+        QVERIFY(write_file(stage + "/manifest.json", json)); QVERIFY(write_file(stage + "/manifest.sig", signature));
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("PATH", QCoreApplication::applicationDirPath() + ';' + env.value("PATH"));
+        env.insert("INVOICE_UPDATE_PROBE_ROOT", root.path());
+        QProcess parent; parent.setProcessEnvironment(env); parent.setProgram(target); parent.setArguments({"--test-parent"}); parent.start();
+        QVERIFY(parent.waitForStarted()); QVERIFY(parent.waitForReadyRead()); QCOMPARE(parent.readAllStandardOutput().trimmed(), QByteArray("ready"));
+        QProcess helper; helper.setProcessEnvironment(env); helper.setProgram(stage + "/application.exe");
+        const auto unrelated = root.filePath("Unrelated.exe");
+        if (wrong_target) QVERIFY(QFile::copy(probe, unrelated));
+        helper.setArguments({"--test-install", "--target", wrong_target ? unrelated : target, "--sha", QString::fromLatin1(executable_digest(target)), "--parent", QString::number(parent.processId())});
+        helper.start(); QVERIFY(helper.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(stage + "/install.ready") || helper.state() == QProcess::NotRunning, 10000);
+        if (bad_signature || wrong_target) {
+            QCOMPARE(helper.exitStatus(), QProcess::NormalExit); QVERIFY(helper.exitCode() != 0);
+            QVERIFY(!QFile::exists(stage + "/install.ready")); QVERIFY(QFile::exists(stage + "/install.error"));
+            QCOMPARE(executable_digest(target), executable_digest(probe)); QCOMPARE(parent.state(), QProcess::Running);
+            QVERIFY(!QFile::exists(root.filePath("started.txt")));
+            parent.write("quit\n"); parent.waitForBytesWritten(); QVERIFY(parent.waitForFinished()); return;
+        }
+        QVERIFY2(QFile::exists(stage + "/install.ready"), qPrintable(QString::fromUtf8(helper.readAllStandardError())));
+        QCOMPARE(parent.state(), QProcess::Running); QVERIFY(!QFile::exists(root.filePath("started.txt")));
+        parent.write("quit\n"); parent.waitForBytesWritten(); QVERIFY(parent.waitForFinished());
+        QVERIFY(helper.waitForFinished(30000));
+        QCOMPARE(helper.exitStatus(), QProcess::NormalExit);
+        QVERIFY2(helper.exitCode() == 0, qPrintable(QString::fromUtf8(helper.readAllStandardError())));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(root.filePath("started.txt")), 10000);
+        QCOMPARE(QFileInfo(QString::fromUtf8(read_bounded(root.filePath("started.txt"), 4096))).canonicalFilePath(), QFileInfo(target).canonicalFilePath());
+        QVERIFY(!QFile::exists(stage)); QVERIFY(QFile::exists(target));
+#else
+        QSKIP("Windows process replacement integration.");
+#endif
     }
 };
 
