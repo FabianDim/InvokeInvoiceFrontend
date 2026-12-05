@@ -27,7 +27,9 @@ int main(int argc, char* argv[]) {
     }
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("Invoke");
+    // Keep applicationName stable for existing settings; the display name is user-facing.
     QCoreApplication::setApplicationName("InvokeInvoiceSystem");
+    QApplication::setApplicationDisplayName("Invoke Business Management System");
     QCoreApplication::setApplicationVersion(QStringLiteral(INVOKE_APP_VERSION));
     QCommandLineParser commandLine;
     commandLine.addHelpOption();
@@ -92,7 +94,7 @@ int main(int argc, char* argv[]) {
     Application::Controllers::AppController controller(&window, accountManager, api);
     window.resize(1080, 860);
     if (development) {
-        window.setWindowTitle("Invoke Invoice - Development");
+        window.setWindowTitle("Invoke Business Management System - Development");
         window.statusBar()->addPermanentWidget(new QLabel("Development build - release updates disabled", &window));
     }
     window.show();

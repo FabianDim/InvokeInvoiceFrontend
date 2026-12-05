@@ -16,11 +16,11 @@ void LandingPage::createPageLayout() {
     inner_layout_->setContentsMargins(0, 0, 0, 0);
     inner_layout_->setSpacing(16);
     inner_layout_->addWidget(brand_logo(title_widget_, 208), 0, Qt::AlignLeft);
-    auto* title = UiStyle::label("Invoke Invoice System", title_widget_, "title");
+    auto* title = UiStyle::label("Invoke Business Management System", title_widget_, "title");
     title->setObjectName("titleLabel");
     title->setAlignment(Qt::AlignLeft);
     title->setWordWrap(true);
-    auto* subtitle = UiStyle::label("Create invoices and manage your business.", title_widget_, "subtitle");
+    auto* subtitle = UiStyle::label("Manage invoices, stock and clients in one place.", title_widget_, "subtitle");
     subtitle->setAlignment(Qt::AlignLeft);
     subtitle->setWordWrap(true);
     inner_layout_->addWidget(title);

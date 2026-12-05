@@ -1,6 +1,6 @@
-# InvokeInvoiceFrontend
+# Invoke Business Management System
 
-Public C++20 / Qt 6 desktop frontend and API contract for Invoke Invoice.
+Public C++20 / Qt 6 desktop frontend and API contract for Invoke Business Management System by Invoke Systems.
 The HTTP server, MongoDB services and production PDF engine live in the private
 `FabianDim/InvokeInvoiceBackend` repository. This project builds without its source.
 
@@ -37,7 +37,7 @@ use `x64-static-release`, then run:
 ./.github/scripts/package-frontend.ps1 -Version 0.2.0 -BuildDirectory out/build/x64-static-release -Static
 ```
 
-The executable and settings retain the `InvokeInvoiceSystem` product name.
+The executable and settings retain the legacy `InvokeInvoiceSystem` identifier for compatibility.
 For day-to-day development, double-click **Start Development.cmd**. It builds
 the latest local source with `x64-relwithdebinfo` and opens that exact EXE only
 after a successful build. Close the development app before rebuilding it.
