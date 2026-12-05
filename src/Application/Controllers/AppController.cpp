@@ -122,6 +122,8 @@ AppController::AppController(App::Views::MainWindow* main,
                      &Infrastructure::Http::ApiClient::business_selected);
     connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen, main_->invoices_page(), &App::Views::InvoicesPage::business_selected);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::navigate_to, this, &AppController::page_navigation);
+    connect(main_->invoices_page(), &App::Views::InvoicesPage::register_requested, api_, &Infrastructure::Http::ApiClient::get_register);
+    connect(api_, &Infrastructure::Http::ApiClient::register_received, main_->invoices_page(), &App::Views::InvoicesPage::save_register);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::invoices_requested, api_, &Infrastructure::Http::ApiClient::get_invoices);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::payment_requested, api_, &Infrastructure::Http::ApiClient::set_invoice_paid);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::export_requested, api_, &Infrastructure::Http::ApiClient::export_saved_invoice);

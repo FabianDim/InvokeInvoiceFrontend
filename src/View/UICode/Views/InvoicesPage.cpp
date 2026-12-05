@@ -1,3 +1,8 @@
+#include <QDateEdit>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSaveFile>
 #include "View/UICode/Views/InvoicesPage.h"
 #include "View/UiStyle.h"
 #include <QTableWidget>
@@ -49,6 +54,44 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     previous_->setObjectName("invoice_previous"); next_->setObjectName("invoice_next_page");
     refresh_->setObjectName("refresh_invoices");
     for (auto* button : {previous_, next_, refresh_}) { UiStyle::button(button); pager->addWidget(button); }
+    register_ = new QPushButton("Export invoice register", content);
+    register_->setObjectName("invoice_register");
+    UiStyle::button(register_);
+    pager->addWidget(register_);
+    connect(register_, &QPushButton::clicked, this, [this]() {
+        const auto business = business_id_;
+        QDialog dialog(this);
+        dialog.setWindowTitle("Export invoice register");
+        QFormLayout form(&dialog);
+        QLabel note("Completed invoices with a recorded issue date. Both dates are inclusive. Missing amounts and payment status are labelled Unrecorded.");
+        note.setWordWrap(true);
+        form.addRow(&note);
+        const auto today = QDate::currentDate();
+        const QDate fy(today.year() - (today.month() < 7 ? 1 : 0), 7, 1);
+        QDateEdit from(fy), through(today);
+        from.setCalendarPopup(true); through.setCalendarPopup(true);
+        from.setDisplayFormat("dd MMM yyyy"); through.setDisplayFormat("dd MMM yyyy");
+        form.addRow("Issued from", &from); form.addRow("Through", &through);
+        QPushButton previousYear("Previous Australian financial year");
+        form.addRow(&previousYear);
+        connect(&previousYear, &QPushButton::clicked, &dialog, [&]() {
+            from.setDate(fy.addYears(-1)); through.setDate(fy.addDays(-1));
+        });
+        QDialogButtonBox buttons(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+        form.addRow(&buttons);
+        auto validate = [&]() { buttons.button(QDialogButtonBox::Save)->setEnabled(from.date() <= through.date()); };
+        connect(&from, &QDateEdit::dateChanged, &dialog, validate);
+        connect(&through, &QDateEdit::dateChanged, &dialog, validate);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted || business != business_id_) return;
+        const auto start = from.date().toString(Qt::ISODate), end = through.date().toString(Qt::ISODate);
+        auto path = QFileDialog::getSaveFileName(this, "Save invoice register", "invoice-register-" + start + "-" + end + ".csv", "CSV files (*.csv)");
+        if (path.isEmpty() || business != business_id_ || busy_) return;
+        if (!path.endsWith(".csv", Qt::CaseInsensitive)) path += ".csv";
+        busy_ = true; update_actions(); UiStyle::message(status_, "Preparing invoice register...");
+        emit register_requested(start, end, path);
+    });
     layout->addWidget(pager);
     selection_ = UiStyle::label("", content);
     selection_->setObjectName("invoice_selection");
@@ -206,6 +249,7 @@ void InvoicesPage::update_actions() {
     }
     reminder_->setEnabled(!busy_ && record.value("Paid") == QJsonValue(false) &&
                           !record.value("InvoiceNumber").toString().trimmed().isEmpty());
+    register_->setEnabled(!busy_ && !business_id_.isEmpty());
     refresh_->setEnabled(!busy_ && !business_id_.isEmpty());
     previous_->setEnabled(!busy_ && offset_ > 0); next_->setEnabled(!busy_ && more_);
     payment_->setEnabled(!busy_ && !record.isEmpty());
@@ -232,3 +276,28 @@ void InvoicesPage::payment_updated(const QString& id, bool paid) {
 }
 void InvoicesPage::export_finished(const QString& path) { busy_ = false; UiStyle::message(status_, "PDF saved to " + path); update_actions(); }
 void InvoicesPage::export_wait(int seconds) { wait_ = QDeadlineTimer(seconds * 1000); update_actions(); }
+
+void InvoicesPage::save_register(const QString& path, const QJsonArray& rows) {
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly)) { set_error("Could not open the register file."); return; }
+    QByteArray csv = "Issue date,Invoice number,Payment status,Recorded subtotal,Recorded GST,Recorded total,Currency\r\n";
+    for (const auto& value : rows) {
+        const auto row = value.toObject();
+        auto number = row.value("InvoiceNumber").toString();
+        if (number.trimmed().isEmpty()) number = "Unrecorded";
+        if (QString("=+-@").contains(number.trimmed().front()) || number.front().isSpace()) number.prepend('\'');
+        number.replace('"', "\"\"");
+        const auto amount = [&](const char* key) {
+            const auto field = row.value(key);
+            return field.isDouble() ? QString::number(field.toDouble(), 'f', 2) : QStringLiteral("Unrecorded");
+        };
+        const auto paid = row.value("Paid");
+        const QStringList cells{row.value("DateCreated").toString(), "\"" + number + "\"",
+            paid.isBool() ? (paid.toBool() ? "Paid" : "Unpaid") : "Unrecorded",
+            amount("Subtotal"), amount("GST"), amount("Total"), "Unrecorded"};
+        csv += cells.join(',').toUtf8() + "\r\n";
+    }
+    if (output.write(csv) != csv.size() || !output.commit()) { set_error("Could not save the complete register."); return; }
+    busy_ = false; update_actions();
+    UiStyle::message(status_, QString("Exported %1 invoice(s) to %2").arg(rows.size()).arg(path));
+}
