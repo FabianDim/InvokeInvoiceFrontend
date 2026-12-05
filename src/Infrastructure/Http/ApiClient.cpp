@@ -342,6 +342,40 @@ void ApiClient::clear_session() {
     }
 }
 
+void ApiClient::get_register(const QString& from, const QString& through, const QString& path) {
+    const auto business = current_business_id_;
+    if (business.isEmpty()) { emit invoice_history_failed("Choose a business first."); return; }
+    if (offline_) {
+        if (!check_demo()) { emit invoice_history_failed("The demo session has ended."); return; }
+        QJsonArray rows;
+        for (const auto& value : offline_session_.invoices) {
+            const auto row = value.toObject();
+            const auto date = row.value("DateCreated").toString();
+            if (row.value("BusinessID").toString() == business && date >= from && date <= through &&
+                QDate::fromString(date, Qt::ISODate).isValid()) rows.append(row);
+        }
+        emit register_received(path, rows);
+        return;
+    }
+    QUrl url = baseUrl_;
+    url.setPath("/invoices/list");
+    url.setQuery(QUrlQuery{{"BusinessID", business}, {"format", "register"}, {"from", from}, {"through", through}});
+    const auto session = session_generation_;
+    const auto generation = ++invoice_list_generation_;
+    auto* reply = networkManager_->get(make_request(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, business, session, generation, path]() {
+        reply->deleteLater();
+        if (session != session_generation_ || business != current_business_id_ || generation != invoice_list_generation_) return;
+        const auto result = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || result.value("BusinessID").toString() != business ||
+            !result.value("register").isArray()) {
+            emit invoice_history_failed(result.value("error").toString("Could not load the invoice register."));
+            return;
+        }
+        emit register_received(path, result.value("register").toArray());
+    });
+}
+
 void ApiClient::get_invoices(int offset) {
     const auto business = current_business_id_;
     if (business.isEmpty()) {

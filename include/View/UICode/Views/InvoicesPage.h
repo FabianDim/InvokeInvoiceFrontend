@@ -17,6 +17,7 @@ class InvoicesPage : public QWidget {
   public slots:
     void business_selected(const QJsonObject& business);
     void load_invoices();
+    void save_register(const QString& path, const QJsonArray& rows);
     void populate_invoices(const QJsonDocument& document);
     void set_error(const QString& message);
     void payment_updated(const QString& id, bool paid);
@@ -24,6 +25,7 @@ class InvoicesPage : public QWidget {
     void export_wait(int seconds);
   signals:
     void navigate_to(Page page);
+    void register_requested(const QString& from, const QString& through, const QString& path);
     void invoices_requested(int offset);
     void payment_requested(const QString& id, bool paid);
     void export_requested(const QString& id, const QString& path);
@@ -38,6 +40,7 @@ class InvoicesPage : public QWidget {
     QLabel* status_;
     QLabel* detail_;
     QLabel* selection_;
+    QPushButton* register_;
     QPushButton* refresh_;
     QPushButton* previous_;
     QPushButton* next_;
