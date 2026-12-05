@@ -5,12 +5,38 @@ Send `X-Invoice-API-Version: 1` and JSON content type for POST requests.
 Unsupported versions return HTTP 400 with `code: unsupported_api_version`.
 Account routes accept an absent header as legacy API 1.
 
-## Anonymous demo export
+## Six-hour demo sessions and export
 
-`POST /demo/invoices/pdf` takes a version 2 snapshot as in [demo-invoice.json](demo-invoice.json).
-It returns `application/pdf` and `Cache-Control: no-store`. No authentication or
-database access occurs. The client owns the output filename and local save.
-Do not send passwords, tokens or file paths. Saved demo invoices use this same route.
+Start with `POST /demo/session` and an empty JSON object. The backend returns a fresh
+256-bit random `token`, a non-secret `sessionId`, server UTC `createdAt` and `expiresAt`
+timestamps, and `remainingSeconds`. Neither tokens nor timestamps can be chosen or
+resumed by a client. The absolute lifetime is six hours; activity never renews it.
+Send the token only in `X-Demo-Session`, never in an account Authorization header,
+URL, JSON snapshot, persistent settings or logs. `GET /demo/session` validates the
+same session without extending it. `POST /demo/logout` revokes it. All responses
+use `Cache-Control: no-store`. A backend restart revokes process-local demo tokens.
+
+`POST /demo/invoices/pdf` requires that header and a top-level `DemoSessionId` matching
+its `sessionId` in the version 2 snapshot ([demo-invoice.json](demo-invoice.json)).
+Missing, expired, revoked or invalid tokens return 401 (`code: demo_expired`);
+a different snapshot session returns 403. Expiry is checked again after rendering.
+It returns `application/pdf`. No account or database access occurs. The client owns
+the output filename and local save. Do not send passwords, tokens or file paths in
+the snapshot. Saved demo invoices use this same protected route.
+
+New-session requests are limited to 30/hour per direct peer and 300/hour per process,
+with a 4,096-session capacity. The app keeps records only in memory with unique
+session-prefixed IDs, rejects imported saved record IDs and clears forms/history on
+exit or expiry. Online checks run each minute and on activation; a 90-second local
+lease fails closed when the service cannot be reached. Starting again while active
+does not reset the deadline. Requests/results from an older session are discarded.
+
+This bounds each demo session, not a person's lifetime trial. Someone can explicitly
+start an empty new demo or re-enter information. A modified client or exported files
+cannot be controlled by local token checks; preventing repeat trials requires a
+verified account or another server-enforced identity policy. Old desktop releases
+without demo tokens can no longer export after this backend change. Ship the new
+client with or immediately after the backend; do not retain an anonymous fallback.
 
 Supported fields are copied into a fresh snapshot and totals are recalculated.
 Unknown fields, IDs, supplied totals and legacy flags cannot select account records

@@ -27,7 +27,7 @@ inline QJsonObject preferences(const QJsonObject& data) {
             throw std::invalid_argument("Client stock prices must be a set of stock item prices.");
         const auto prices = data.value("StockPrices").toObject();
         if (prices.size() > 1000) throw std::invalid_argument("Enter at most 1,000 client stock prices.");
-        static const QRegularExpression id("^(?:[a-fA-F0-9]{24}|DEMO-[0-9]+)$");
+        static const QRegularExpression id("^(?:[a-fA-F0-9]{24}|DEMO-(?:[a-f0-9]{32}|[a-f0-9]{64})-[0-9]+)$");
         for (auto it = prices.begin(); it != prices.end(); ++it)
             if (!id.match(it.key()).hasMatch() || !it.value().isDouble() ||
                 !std::isfinite(it.value().toDouble()) || it.value().toDouble() < 0 || it.value().toDouble() > 1e9)

@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QDeadlineTimer>
+#include <QTimer>
 #include "Application/Invoices/OfflineInvoiceSession.h"
 #include "Domain/Accounts/Interfaces/IAccountManager.h"
 
@@ -21,6 +22,8 @@ class ApiClient : public QObject {
   public:
     explicit ApiClient(const QUrl& baseUrl, Invoke::Domain::Accounts::IAccountManager* mgr, QObject* parent = nullptr);
     void set_offline(bool offline);
+    bool demo_ready() const { return offline_ && !demo_token_.isEmpty() && !demo_deadline_.hasExpired() && !demo_lease_.hasExpired(); }
+    QString demo_session_id() const { return demo_id_; }
     bool is_offline() const {
         return offline_;
     }
@@ -51,6 +54,8 @@ class ApiClient : public QObject {
     void get_business_items(bool refresh = false);
     void clear_session();
   signals:
+    void demo_started();
+    void demo_ended(const QString& message);
     void account_plan_received(const QString& plan);
     void password_changed();
     void password_change_failed(const QString& message);
@@ -94,6 +99,16 @@ class ApiClient : public QObject {
     void invoice_stock_save_failed(const QString& message, quint64 request_id);
 
   private:
+    QByteArray demo_token_;
+    QString demo_id_;
+    QString demo_created_, demo_expires_;
+    QDeadlineTimer demo_deadline_{0}, demo_lease_{0};
+    QElapsedTimer demo_checked_;
+    QTimer* demo_timer_ = nullptr;
+    bool demo_check_pending_ = false;
+    void request_demo_session(bool start);
+    bool check_demo();
+    void end_demo(const QString& message);
     bool demo_pdf_busy_ = false;
     QDeadlineTimer demo_pdf_deadline_{0};
     void request_demo_pdf(const QJsonObject& record,
