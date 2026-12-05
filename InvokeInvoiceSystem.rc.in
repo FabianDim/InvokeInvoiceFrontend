@@ -16,12 +16,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Fabian Di Mento\0"
-            VALUE "FileDescription", "Invoke Invoice System\0"
+            VALUE "CompanyName", "Invoke Systems\0"
+            VALUE "FileDescription", "Invoke Business Management System\0"
             VALUE "FileVersion", "@INVOICE_APP_VERSION@\0"
             VALUE "InternalName", "InvokeInvoiceSystem.exe\0"
             VALUE "OriginalFilename", "InvokeInvoiceSystem.exe\0"
-            VALUE "ProductName", "Invoke Invoice System\0"
+            VALUE "ProductName", "Invoke Business Management System\0"
             VALUE "ProductVersion", "@INVOICE_APP_VERSION@\0"
         END
     END

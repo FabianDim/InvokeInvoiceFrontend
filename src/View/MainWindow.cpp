@@ -86,7 +86,7 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
         show_page(landing_page());
     });
     // Window bits
-    setWindowTitle("Invoke Invoice System");
+    setWindowTitle("Invoke Business Management System");
 }
 
 App::Views::MainWindow::~MainWindow() = default;
@@ -132,7 +132,7 @@ void App::Views::MainWindow::set_offline(bool offline) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "MainWindow.set_offline");
     offline_ = offline;
     offline_banner_->setVisible(offline);
-    setWindowTitle(offline ? "Invoke Invoice System (Demo)" : "Invoke Invoice System");
+    setWindowTitle(offline ? "Invoke Business Management System (Demo)" : "Invoke Business Management System");
     accountMenu->menuAction()->setVisible(!offline);
     dashboard_page()->set_offline(offline);
     new_invoice_stock_page()->set_offline(offline);
