@@ -3,6 +3,7 @@
 #define KEYCHAINCLASS_H
 
 #include <QObject>
+#include <QFuture>
 
 #include <qt6keychain/keychain.h>
 namespace Infrastructure::Security {
@@ -11,7 +12,7 @@ class KeyChainClass : public QObject {
   public:
     KeyChainClass(QObject* parent = nullptr);
 
-    Q_INVOKABLE void readKey(const QString& key);
+    QFuture<QString> readKey(const QString& key);
     Q_INVOKABLE void writeKey(const QString& key, const QString& value);
     Q_INVOKABLE void deleteKey(const QString& key);
 

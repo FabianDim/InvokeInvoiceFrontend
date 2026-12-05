@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QtTest>
 #include "View/UICode/Views/SignupPage.h"
+#include "View/UICode/Views/LoginPage.h"
 
 using Application::Accounts::FrontendAccountSession;
 using Infrastructure::Http::ApiClient;
@@ -151,6 +152,44 @@ class FrontendSessionTests : public QObject {
     Q_OBJECT
 
   private slots:
+    void email_challenges_never_become_account_sessions() {
+        SessionServer server;
+        server.login_status = StatusCode::Accepted;
+        server.login_body = QJsonDocument(QJsonObject{{"ok",true},{"step","email"},{"challenge",QString(64,'a')}}).toJson();
+        QStringList submitted;
+        server.http.route("/auth/verify-login",QHttpServerRequest::Method::Post,[&](const QHttpServerRequest& request) {
+            const auto body=QJsonDocument::fromJson(request.body()).object(); submitted << body.value("challenge").toString();
+            return QHttpServerResponse(QJsonObject{{"ok",true},{"token","verified-session"},{"user",QJsonObject{{"_id","65d000000000000000000003"},{"email","person@example.invalid"}}}});
+        });
+        QVERIFY(server.start()); FrontendAccountSession account; ApiClient api(server.url(),&account);
+        QSignalSpy steps(&api,&ApiClient::sign_in_step), success(&api,&ApiClient::login_succeeded);
+        api.do_login("person@example.invalid","Synthetic password",false); QTRY_COMPARE(steps.size(),1);
+        QCOMPARE(steps.last().first().toString(),"email"); QVERIFY(success.isEmpty());
+        api.get_business_list(); QTRY_COMPARE(server.business_authorizations.size(),1); QVERIFY(server.business_authorizations.first().isEmpty()); server.business_authorizations.clear();
+        api.verify_sign_in("123456"); QTRY_COMPARE(success.size(),1);
+        api.get_business_list(); QTRY_COMPARE(server.business_authorizations.size(),1); QCOMPARE(server.business_authorizations.first(),"Bearer verified-session");
+        QCOMPARE(submitted,QStringList({QString(64,'a')}));
+    }
+    void cancelling_verification_discards_the_pending_challenge() {
+        SessionServer server; server.login_status=StatusCode::Accepted;
+        server.login_body=QJsonDocument(QJsonObject{{"ok",true},{"step","email"},{"challenge",QString(64,'a')}}).toJson();
+        QVERIFY(server.start()); ApiClient api(server.url(),nullptr);
+        QSignalSpy steps(&api,&ApiClient::sign_in_step), failure(&api,&ApiClient::login_failed), success(&api,&ApiClient::login_succeeded);
+        api.do_login("person@example.invalid","Synthetic password",false); QTRY_COMPARE(steps.size(),1);
+        api.cancel_sign_in(); api.verify_sign_in("123456"); QCOMPARE(failure.size(),1); QVERIFY(success.isEmpty());
+        QCOMPARE(server.requests,QStringList({"login"}));
+    }
+    void verification_controls_clear_codes_and_keep_brand_form_layout() {
+        App::Views::LoginPage page; page.resize(800,700); page.show();
+        auto* code=page.findChild<QLineEdit*>("sign_in_code");
+        auto* button=page.findChild<QPushButton*>("verify_sign_in_button"); QVERIFY(code); QVERIFY(button);
+        QSignalSpy verify(&page,&App::Views::LoginPage::verify_requested);
+        page.show_verification("email"); QVERIFY(code->isVisible());
+        code->setText("123"); button->click(); QVERIFY(verify.isEmpty());
+        code->setText("123456"); button->click(); QCOMPARE(verify.size(),1);
+        page.reset_verification(); QVERIFY(!code->isVisible()); QVERIFY(code->text().isEmpty());
+        QVERIFY(!page.findChild<QLineEdit*>("sign_in_phone"));
+    }
     void demo_cannot_start_without_backend_verification() {
         SessionServer server; server.demo.status = StatusCode::ServiceUnavailable; QVERIFY(server.start());
         ApiClient api(server.url(), nullptr);
@@ -594,11 +633,11 @@ class FrontendSessionTests : public QObject {
         QTest::newRow("rejected") << QByteArray("{\"error\":\"Invalid email or password\"}") << 401
                                   << QString("Invalid email or password");
         QTest::newRow("malformed") << QByteArray("not json") << 200
-                                   << QString("The server returned an invalid sign-in response. Please update the backend.");
+                                   << QString("The server returned an invalid sign-in response. Please try again.");
         QTest::newRow("missing-success") << QByteArray("{}") << 200
-                                         << QString("The server returned an invalid sign-in response. Please update the backend.");
+                                         << QString("The server returned an invalid sign-in response. Please try again.");
         QTest::newRow("missing-token") << QByteArray("{\"ok\":true,\"user\":{\"_id\":\"65d000000000000000000003\"}}") << 200
-                                       << QString("The server returned an invalid sign-in response. Please update the backend.");
+                                       << QString("The server returned an invalid sign-in response. Please try again.");
     }
 
     void failed_login_does_not_authenticate() {

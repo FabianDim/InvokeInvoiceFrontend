@@ -12,6 +12,7 @@
 #include <QTimer>
 #include "Application/Invoices/OfflineInvoiceSession.h"
 #include "Domain/Accounts/Interfaces/IAccountManager.h"
+#include "Infrastructure/Security/LocalAuth/KeyChainClass.h"
 
 namespace Infrastructure::Http {
 namespace ApiContract {
@@ -34,6 +35,8 @@ class ApiClient : public QObject {
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
     void do_login(const QString& email, const QString& password, bool remember);
+    void verify_sign_in(const QString& code);
+    void cancel_sign_in();
     void do_signup(const QJsonDocument& details);
     void verify_email(const QString& email, const QString& code);
     void resend_verification(const QString& email);
@@ -85,6 +88,8 @@ class ApiClient : public QObject {
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
     void login_failed(const QString& message);
+    void sign_in_step(const QString& step);
+    void sign_in_busy(bool busy);
     void signup_succeeded();
     void verification_required(const QString& email);
     void verification_succeeded();
@@ -120,6 +125,10 @@ class ApiClient : public QObject {
     bool offline_ = false;
     Application::Invoices::OfflineInvoiceSession offline_session_;
     bool loginInProgress_ = false;
+    Infrastructure::Security::KeyChainClass* keychain_ = nullptr;
+    QString sign_in_challenge_, sign_in_key_;
+    void sign_in_request(const QString& path, const QJsonObject& payload, const QString& email = {});
+    void accept_sign_in(const QJsonObject& response);
     bool server_session_active_ = false;
     QPointer<QNetworkReply> login_reply_;
     QPointer<QNetworkReply> logout_reply_;

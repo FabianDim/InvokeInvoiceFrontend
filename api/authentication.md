@@ -25,8 +25,48 @@ without attempting to create another account. Email and password stay unchanged
 when someone requests another code. Existing accounts created before this feature
 retain access; new accounts always start unverified.
 
-Deploy the backend before distributing the desktop update. Old desktops cannot
-complete verification; users of those versions must upgrade for new signups.
+## Email sign-in verification and trusted devices
+
+Phone/SMS verification is not enabled. New and existing accounts use password
+plus an email sign-in code. No Twilio credentials or phone number are required.
+Signup email verification remains a separate activation step.
+
+`POST /auth/login` accepts `{email, password, deviceId, remember,
+trustedDeviceToken}`. `deviceId` is a random 32-character lowercase hexadecimal
+installation identifier, not a hardware fingerprint. `remember` defaults to true;
+clients should offer an explicit checkbox and omit a saved grant when unchecked.
+The password is checked on every sign-in.
+
+Without a valid trusted-device grant, login sends a six-digit email code and
+returns HTTP 202 with `{ok: true, step: "email", challenge, expiresIn: 600,
+resendAfter: 60}`. The 64-character challenge is not a bearer session and cannot
+access account data. Keep it only for the pending sign-in.
+
+`POST /auth/verify-login` accepts `{challenge, code}`. On success it returns HTTP
+200 with `{ok: true, token, user}`. The code expires after 10 minutes, allows five
+attempts, and is consumed atomically once, including concurrent submissions.
+Invalid, expired, exhausted and already-used challenges return 400. Start login
+again to resend; the previous challenge becomes invalid. Sends are limited to
+one per minute and five per account per hour, persisted across backend restarts.
+Additional peer/account limits return 429 with `Retry-After`; mail/database
+failures return 503 and never bypass email verification.
+
+When requested with a valid device identifier, successful verification also
+returns `trustedDeviceToken` and `trustedDeviceExpiresAt`. The random token is
+stored hashed by the server and bound to the account, device ID and password
+version. Its fixed lifetime is 30 days. Valid grants allow password sign-in to
+return HTTP 200 directly, without another email or a renewed grant. A new device,
+expired/invalid token, password change or password reset requires email again.
+The account session itself lasts eight hours and is invalidated on backend restart.
+
+Desktop grants are stored through QtKeychain in the operating system credential
+store; passwords are never saved. Website grants and pending challenges are
+Secure, HttpOnly, SameSite=Strict cookies, unavailable to browser JavaScript.
+Normal logout ends the session but retains the optional device grant.
+
+Publish the compatible desktop and website before enforcing this backend flow.
+Older desktops cannot complete a 202 sign-in challenge and must update. Do not
+activate a password-only bypass to accommodate older clients.
 
 ## Password changes
 
