@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 test "$(uname -m)" = arm64
-brew install qtbase qthttpserver qtkeychain fmt openssl@3 ninja
+brew install qtbase qtsvg qthttpserver qtkeychain fmt openssl@3 ninja
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)" -DINVOICE_APP_VERSION="$VERSION"
 cmake --build build --parallel 3
 ctest --test-dir build --output-on-failure -R 'BusinessSession|FrontendSession|Logging'
 mkdir -p stage out
 cp -R build/InvokeInvoiceSystem.app stage/
 app=stage/InvokeInvoiceSystem.app
-"$(brew --prefix qtbase)/bin/macdeployqt" "$app" -always-overwrite -codesign=-
+"$(brew --prefix qtbase)/bin/macdeployqt" "$app" -libpath:"$(brew --prefix qtsvg)/lib" -always-overwrite -codesign=-
 mkdir -p "$app/Contents/Resources/licenses"
 cp LICENSE "$app/Contents/Resources/licenses/IBMS.txt"
 for formula in qtbase openssl@3 qtkeychain fmt; do

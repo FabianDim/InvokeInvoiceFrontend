@@ -9,8 +9,8 @@ app="$mount/InvokeInvoiceSystem.app"
 codesign --verify --deep --strict "$app"
 while IFS= read -r -d '' binary; do
   if file "$binary" | grep -q 'Mach-O'; then
-    references=$(otool -L "$binary")
-    if grep -Eq '/opt/homebrew|/usr/local/(Cellar|opt)|/Users/runner/' <<<"$references"; then echo "Unbundled dependency in $binary"; exit 1; fi
+    references=$(otool -L "$binary" | tail -n +2)
+    if grep -Eq '/opt/homebrew|/usr/local/(Cellar|opt)|/Users/runner/' <<<"$references"; then echo "Unbundled dependency in $binary"; echo "$references"; exit 1; fi
   fi
 done < <(find "$app" -type f -print0)
 export INVOICE_API_URL=http://127.0.0.1:1 QT_QPA_PLATFORM=cocoa
