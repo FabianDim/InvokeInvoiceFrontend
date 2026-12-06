@@ -2324,12 +2324,14 @@ class BusinessSessionTests : public QObject {
         QTemporaryDir folder;
         const auto path = folder.filePath("register.csv");
         page.save_register(path, {QJsonObject{{"DateCreated", "2026-06-30"}, {"InvoiceNumber", "INV,001"},
-            {"Paid", false}, {"Subtotal", 10.5}, {"GST", 0}, {"Total", 10.5}},
+            {"Paid", false}, {"Subtotal", 10.5}, {"GST", 0}, {"Total", 10.5}, {"Currency", "USD"}},
+            QJsonObject{{"DateCreated", "2026-06-30"}, {"InvoiceNumber", "A1"}, {"Paid", false}, {"Currency", "AUD"}},
             QJsonObject{{"DateCreated", "2026-07-01"}, {"InvoiceNumber", "INV-002"}, {"Paid", true}}});
         QFile csv(path);
         QVERIFY(csv.open(QIODevice::ReadOnly));
         QCOMPARE(csv.readAll(), QByteArray("Issue date,Invoice number,Payment status,Recorded subtotal,Recorded GST,Recorded total,Currency\r\n"
-            "2026-06-30,\"INV,001\",Unpaid,10.50,0.00,10.50,Unrecorded\r\n"
+            "2026-06-30,\"INV,001\",Unpaid,10.50,0.00,10.50,USD\r\n"
+            "2026-06-30,\"A1\",Unpaid,Unrecorded,Unrecorded,Unrecorded,AUD\r\n"
             "2026-07-01,\"INV-002\",Paid,Unrecorded,Unrecorded,Unrecorded,Unrecorded\r\n"));
     }
 
