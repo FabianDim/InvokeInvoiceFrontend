@@ -61,7 +61,9 @@ int main(int argc, char* argv[]) {
     }
     if (commandLine.isSet("update-cleanup")) Infrastructure::Updates::cleanup_update_stage(commandLine.value("update-cleanup"));
     const bool development = INVOICE_DEVELOPMENT_BUILD || commandLine.isSet("development");
+#ifdef Q_OS_WIN
     if (!development && !commandLine.isSet("no-update-handoff") && Infrastructure::Updates::launch_cached_update()) return EXIT_SUCCESS;
+#endif
     Infrastructure::Logging::initialize(true);
     qCInfo(Infrastructure::Logging::app) << "event=application.starting qt_version=" << qVersion()
         << "development=" << development << "executable=" << QCoreApplication::applicationFilePath();
@@ -98,7 +100,9 @@ int main(int argc, char* argv[]) {
         window.statusBar()->addPermanentWidget(new QLabel("Development build - release updates disabled", &window));
     }
     window.show();
+#ifdef Q_OS_WIN
     if (!development) new Infrastructure::Updates::UpdateController(&window);
+#endif
     qCInfo(Infrastructure::Logging::app) << "event=application.ready mode=" << (localBackend ? "local_backend" : "remote_backend");
     return app.exec();
 }
