@@ -194,6 +194,7 @@ ManagementForm::ManagementForm(const QString& title,
     auto* save = new QPushButton(editing_ ? "Save changes" : resource_ == "client" ? "Save customer" : resource_ == "account" ? "Change password" : "Save", this);
     auto* back = new QPushButton(editing_ ? "Cancel" : "Back", this);
     save->setObjectName(editing_ ? resource_ + "_edit_save" : "register_button_");
+    if (!editing_) back->setProperty("navigationLeaveGuard", true);
     back->setObjectName(editing_ ? resource_ + "_edit_cancel" : "login_button_");
     UiStyle::button(save, "primary");
     UiStyle::button(back);

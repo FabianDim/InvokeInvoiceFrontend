@@ -4,6 +4,9 @@
 #include "Domain/Accounts/User.h"
 #include "View/UICode/Views/LandingPage.h" // use forward slashes
 #include <QMenuBar>
+#include <QApplication>
+#include <QMouseEvent>
+#include <QScopedValueRollback>
 #include <QComboBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -34,6 +37,20 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     auto* brand_layout = new QHBoxLayout(brand_bar);
     brand_layout->setContentsMargins(28, 12, 28, 12);
     brand_layout->setSpacing(12);
+    auto navigation_button = [&](const QString& name, const QString& label, Qt::ArrowType arrow, int direction) {
+        auto* button = new QToolButton(brand_bar);
+        button->setObjectName(name);
+        button->setAccessibleName(label);
+        button->setToolTip(label);
+        button->setArrowType(arrow);
+        button->setMinimumSize(32, 32);
+        button->setFocusPolicy(Qt::StrongFocus);
+        connect(button, &QToolButton::clicked, this, [this, direction] { move_history(direction); });
+        brand_layout->addWidget(button);
+        return button;
+    };
+    back_ = navigation_button("navigation_back", tr("Back"), Qt::LeftArrow, -1);
+    forward_ = navigation_button("navigation_forward", tr("Forward"), Qt::RightArrow, 1);
     brand_layout->addWidget(brand_logo(brand_bar));
     brand_layout->addStretch();
     brand_layout->addWidget(UiStyle::label("INVOICE WORKSPACE", brand_bar, "brandCaption"));
@@ -70,7 +87,8 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     // Start at login so the account flow always establishes the current user first.
     QWidget* start_page = login_page();
     pagesStack->setCurrentWidget(start_page);
-    // start page
+    record_destination();
+    qApp->installEventFilter(this);
 
     vbox->addWidget(pagesStack, /*stretch*/ 1);
 
@@ -79,6 +97,7 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     createMenus();
     connect(loginAct, &QAction::triggered, this, [this]() { show_page(login_page()); });
     connect(logoutAct, &QAction::triggered, this, [this]() {
+        clear_navigation();
         this->acctMgr.logOut();
         emit logged_out();
         loginAct->setVisible(true);
@@ -89,12 +108,12 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     setWindowTitle("Invoke Business Management System");
 }
 
-App::Views::MainWindow::~MainWindow() = default;
+App::Views::MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
 
 App::Views::InvoicesPage* App::Views::MainWindow::invoices_page() {
     if (!invoices_page_) {
         invoices_page_ = new InvoicesPage(this);
-        pagesStack->addWidget(invoices_page_);
+        add_page(invoices_page_, Page::Invoices);
     }
     return invoices_page_;
 }
@@ -102,7 +121,7 @@ App::Views::InvoicesPage* App::Views::MainWindow::invoices_page() {
 App::Views::ItemsPage* App::Views::MainWindow::items_page() {
     if (!items_page_) {
         items_page_ = new ItemsPage(this);
-        pagesStack->addWidget(items_page_);
+        add_page(items_page_, Page::Items);
     }
     return items_page_;
 }
@@ -130,6 +149,7 @@ void App::Views::MainWindow::createAccountActions() {
 // application could pass in the page instance instead of using a switch
 void App::Views::MainWindow::set_offline(bool offline) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "MainWindow.set_offline");
+    clear_navigation();
     offline_ = offline;
     offline_banner_->setVisible(offline);
     setWindowTitle(offline ? "Invoke Business Management System (Demo)" : "Invoke Business Management System");
@@ -160,6 +180,7 @@ void App::Views::MainWindow::show_page(QWidget* widget) {
                                                     user ? QString::fromStdString(user->getEmail()) : QString{});
     }
     pagesStack->setCurrentWidget(widget);
+    record_destination();
     // A navigation starts a fresh view of the page, even if the user previously
     // scrolled to the bottom of a long form. Repeat after layout/focus settles.
     for (auto* scroll : widget->findChildren<QScrollArea*>()) {
@@ -175,7 +196,7 @@ void App::Views::MainWindow::show_page(QWidget* widget) {
 App::Views::LandingPage* App::Views::MainWindow::landing_page() {
     if (!landingPage_) {
         landingPage_ = new App::Views::LandingPage(acctMgr, this);
-        pagesStack->addWidget(landingPage_);
+        add_page(landingPage_, Page::Landing);
     }
     return landingPage_;
 }
@@ -183,7 +204,7 @@ App::Views::LandingPage* App::Views::MainWindow::landing_page() {
 App::Views::LoginPage* App::Views::MainWindow::login_page() {
     if (!login_page_) {
         login_page_ = new App::Views::LoginPage(this);
-        pagesStack->addWidget(login_page_);
+        add_page(login_page_, Page::Login);
     }
     return login_page_;
 }
@@ -191,7 +212,7 @@ App::Views::LoginPage* App::Views::MainWindow::login_page() {
 App::Views::SignupPage* App::Views::MainWindow::signup_page() {
     if (!signup_page_) {
         signup_page_ = new App::Views::SignupPage(this);
-        pagesStack->addWidget(signup_page_);
+        add_page(signup_page_, Page::Signup);
     }
     return signup_page_;
 }
@@ -199,7 +220,7 @@ App::Views::SignupPage* App::Views::MainWindow::signup_page() {
 App::Views::Dashboard* App::Views::MainWindow::dashboard_page() {
     if (!dashboard_page_) {
         dashboard_page_ = new App::Views::Dashboard(this);
-        pagesStack->addWidget(dashboard_page_);
+        add_page(dashboard_page_, Page::Dashboard);
     }
     return dashboard_page_;
 }
@@ -207,7 +228,7 @@ App::Views::Dashboard* App::Views::MainWindow::dashboard_page() {
 App::Views::DefaultInvoiceSettings* App::Views::MainWindow::default_invoice_settings_page() {
     if (!default_invoice_settings_page_) {
         default_invoice_settings_page_ = new DefaultInvoiceSettings(this);
-        pagesStack->addWidget(default_invoice_settings_page_);
+        add_page(default_invoice_settings_page_, Page::DefaultInvoiceSettings);
     }
     return default_invoice_settings_page_;
 }
@@ -215,7 +236,7 @@ App::Views::DefaultInvoiceSettings* App::Views::MainWindow::default_invoice_sett
 App::Views::InvoiceDetailsInput* App::Views::MainWindow::new_invoice_page() {
     if (!new_invoice_page_) {
         new_invoice_page_ = new App::Views::InvoiceDetailsInput(this);
-        pagesStack->addWidget(new_invoice_page_);
+        add_page(new_invoice_page_, Page::NewInvoice);
     }
     return new_invoice_page_;
 }
@@ -223,7 +244,7 @@ App::Views::InvoiceDetailsInput* App::Views::MainWindow::new_invoice_page() {
 App::Views::NewInvoiceStock* App::Views::MainWindow::new_invoice_stock_page() {
     if (!new_invoice_stock_) {
         new_invoice_stock_ = new App::Views::NewInvoiceStock(this);
-        pagesStack->addWidget(new_invoice_stock_);
+        add_page(new_invoice_stock_, Page::StockInput);
     }
     return new_invoice_stock_;
 }
@@ -231,7 +252,7 @@ App::Views::NewInvoiceStock* App::Views::MainWindow::new_invoice_stock_page() {
 App::Views::BusinessInvoiceChoice* App::Views::MainWindow::business_invoice_choice_page() {
     if (!business_invoice_choice_) {
         business_invoice_choice_ = new App::Views::BusinessInvoiceChoice(this);
-        pagesStack->addWidget(business_invoice_choice_);
+        add_page(business_invoice_choice_, Page::InvoiceBusinessChoice);
     }
     return business_invoice_choice_;
 }
@@ -239,7 +260,7 @@ App::Views::BusinessInvoiceChoice* App::Views::MainWindow::business_invoice_choi
 App::Views::ManagementForm* App::Views::MainWindow::client_page() {
     if (!client_page_) {
         client_page_ = new ManagementForm(Domain::Records::RecordDefinition::for_resource("client"), this);
-        pagesStack->addWidget(client_page_);
+        add_page(client_page_, Page::NewClient);
     }
     return client_page_;
 }
@@ -247,7 +268,7 @@ App::Views::ManagementForm* App::Views::MainWindow::client_page() {
 App::Views::ManagementForm* App::Views::MainWindow::business_settings_page() {
     if (!business_settings_page_) {
         business_settings_page_ = new ManagementForm(Domain::Records::RecordDefinition::for_resource("business"), this);
-        pagesStack->addWidget(business_settings_page_);
+        add_page(business_settings_page_, Page::BusinessSettings);
     }
     return business_settings_page_;
 }
@@ -255,7 +276,7 @@ App::Views::ManagementForm* App::Views::MainWindow::business_settings_page() {
 App::Views::ManagementForm* App::Views::MainWindow::stock_settings_page() {
     if (!stock_settings_page_) {
         stock_settings_page_ = new ManagementForm(Domain::Records::RecordDefinition::for_resource("stock"), this);
-        pagesStack->addWidget(stock_settings_page_);
+        add_page(stock_settings_page_, Page::StockSettings);
     }
     return stock_settings_page_;
 }
@@ -264,7 +285,114 @@ App::Views::ManagementForm* App::Views::MainWindow::account_settings_page() {
     if (!account_settings_page_) {
         account_settings_page_ =
             new ManagementForm("Account Settings", "account", {"First name", "Last name", "Email", "Current password", "New password", "Confirm password"}, this);
-        pagesStack->addWidget(account_settings_page_);
+        add_page(account_settings_page_, Page::AccountSettings);
     }
     return account_settings_page_;
+}
+
+void App::Views::MainWindow::add_page(QWidget* widget, Page route) {
+    widget->setProperty("navigationRoute", static_cast<int>(route));
+    pagesStack->addWidget(widget);
+    auto section_changed = [this, widget] {
+        if (pagesStack->currentWidget() == widget) record_destination();
+    };
+    if (auto* tabs = widget->findChild<QTabWidget*>())
+        connect(tabs, &QTabWidget::currentChanged, this, section_changed);
+    if (route == Page::Signup)
+        connect(signup_page_, &SignupPage::section_changed, this, section_changed);
+}
+
+void App::Views::MainWindow::record_destination() {
+    if (restoring_) return;
+    auto* widget = pagesStack->currentWidget();
+    if (!widget || !widget->property("navigationRoute").isValid()) return;
+    const auto route = static_cast<Page>(widget->property("navigationRoute").toInt());
+    auto* tabs = widget->findChild<QTabWidget*>();
+    int section = 0;
+    if (tabs) section = tabs->currentIndex();
+    else if (route == Page::Signup && signup_page_->verification_visible()) section = 1;
+    const Destination destination{widget, route, section};
+    if (cursor_ >= 0 && history_[cursor_] == destination) return;
+    history_.resize(cursor_ + 1);
+    history_.append(destination);
+    ++cursor_;
+    update_arrows();
+}
+
+void App::Views::MainWindow::clear_navigation() {
+    history_.clear();
+    cursor_ = -1;
+    update_arrows();
+}
+
+void App::Views::MainWindow::forget_stock_step() {
+    for (int i = history_.size() - 1; i >= 0; --i) {
+        if (history_[i].route != Page::StockInput) continue;
+        history_.removeAt(i);
+        if (i <= cursor_) --cursor_;
+    }
+    update_arrows();
+}
+
+void App::Views::MainWindow::update_arrows() {
+    bool can_leave = true;
+    if (auto* page = pagesStack->currentWidget()) {
+        for (auto* button : page->findChildren<QPushButton*>()) {
+            if (button->property("navigationLeaveGuard").toBool() && !button->isEnabled()) {
+                can_leave = false;
+                break;
+            }
+        }
+    }
+    back_->setEnabled(can_leave && cursor_ > 0);
+    forward_->setEnabled(can_leave && cursor_ >= 0 && cursor_ + 1 < history_.size());
+}
+
+void App::Views::MainWindow::move_history(int direction) {
+    const int next = cursor_ + direction;
+    if (!(direction < 0 ? back_ : forward_)->isEnabled()) return;
+    if (restoring_ || cursor_ < 0 || next < 0 || next >= history_.size() ||
+        QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+    const auto target = history_[next];
+    const bool public_page = target.route == Page::Login || target.route == Page::Landing || target.route == Page::Signup;
+    if (!public_page && !offline_ && !acctMgr.is_logged_in()) {
+        clear_navigation();
+        emit history_page_requested(Page::Login);
+        return;
+    }
+    {
+        QScopedValueRollback<bool> replay(restoring_, true);
+        if (pagesStack->currentWidget() != target.widget) emit history_page_requested(target.route);
+        if (pagesStack->currentWidget() == target.widget && next < history_.size() && history_[next] == target) {
+            if (auto* tabs = target.widget->findChild<QTabWidget*>()) tabs->setCurrentIndex(target.section);
+            else if (target.route == Page::Signup) signup_page_->restore_section(target.section == 1);
+            cursor_ = next;
+        }
+    }
+    record_destination();
+    update_arrows();
+}
+
+bool App::Views::MainWindow::eventFilter(QObject* target, QEvent* event) {
+    if (event->type() == QEvent::EnabledChange && target->property("navigationLeaveGuard").toBool()) {
+        auto* guard = qobject_cast<QWidget*>(target);
+        if (guard && guard->window() == this) update_arrows();
+    }
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease ||
+        event->type() == QEvent::MouseButtonDblClick) {
+        const auto* widget = qobject_cast<QWidget*>(target);
+        const auto button = static_cast<QMouseEvent*>(event)->button();
+        if (widget && widget->window() == this && !QApplication::activeModalWidget() &&
+            !QApplication::activePopupWidget() && (button == Qt::BackButton || button == Qt::ForwardButton)) {
+            if (event->type() == QEvent::MouseButtonPress) move_history(button == Qt::BackButton ? -1 : 1);
+            event->accept();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(target, event);
+}
+
+void App::Views::MainWindow::reset_business_history() {
+    clear_navigation();
+    if (pagesStack->currentWidget() == dashboard_page_) record_destination();
 }
