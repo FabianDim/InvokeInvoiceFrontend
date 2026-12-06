@@ -8,7 +8,7 @@ ctest --test-dir build --output-on-failure -R 'BusinessSession|FrontendSession|L
 mkdir -p stage out
 cp -R build/InvokeInvoiceSystem.app stage/
 app=stage/InvokeInvoiceSystem.app
-"$(brew --prefix qtbase)/bin/macdeployqt" "$app" -libpath:"$(brew --prefix qtsvg)/lib" -always-overwrite -codesign=-
+"$(brew --prefix qtbase)/bin/macdeployqt" "$app" -libpath="$(brew --prefix qtsvg)/lib" -always-overwrite -codesign=-
 mkdir -p "$app/Contents/Resources/licenses"
 cp LICENSE "$app/Contents/Resources/licenses/IBMS.txt"
 for formula in qtbase openssl@3 qtkeychain fmt; do
