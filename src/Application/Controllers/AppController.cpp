@@ -12,6 +12,9 @@ AppController::AppController(App::Views::MainWindow* main,
                              Infrastructure::Http::ApiClient* api,
                              QObject* parent)
     : QObject(parent), main_(main), accountManager_(accountManager), api_(api) {
+    connect(main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::invoice_reset, main_, &App::Views::MainWindow::forget_stock_step);
+    connect(main_->new_invoice_page(), &App::Views::InvoiceDetailsInput::draft_edited, main_, &App::Views::MainWindow::forget_stock_step);
+    connect(main_, &App::Views::MainWindow::history_page_requested, this, &AppController::page_navigation);
     connect(main_->dashboard_page(), &App::Views::Dashboard::account_plan_requested, api_, &Infrastructure::Http::ApiClient::get_account_plan);
     connect(api_, &Infrastructure::Http::ApiClient::account_plan_received, main_->dashboard_page(), &App::Views::Dashboard::set_account_plan);
     connect(api_, &Infrastructure::Http::ApiClient::business_created, main_->dashboard_page(), &App::Views::Dashboard::select_after_loading);
@@ -26,7 +29,12 @@ AppController::AppController(App::Views::MainWindow* main,
             main_->default_invoice_settings_page(), &App::Views::DefaultInvoiceSettings::save_failed);
     connect(api_, &Infrastructure::Http::ApiClient::invoice_number_assigned,
             main_->new_invoice_page(), &App::Views::InvoiceDetailsInput::number_assigned);
-    connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen, this, [this](const QJsonObject& business) {
+    connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen, this, [this, previous = QString{}](const QJsonObject& business) mutable {
+        const auto id = business.value("_id").toString();
+        if (previous != id) {
+            previous = id;
+            main_->reset_business_history();
+        }
         main_->default_invoice_settings_page()->set_business(business, api_->is_offline());
     });
     const auto demo_start_complete = [this] {
@@ -44,6 +52,7 @@ AppController::AppController(App::Views::MainWindow* main,
         demo_start_complete();
         main_->set_offline(false);
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
+        main_->clear_navigation();
         page_navigation(Page::Login);
         main_->login_page()->set_status(message);
     });
@@ -90,6 +99,7 @@ AppController::AppController(App::Views::MainWindow* main,
                      main_->signup_page(),
                      [this](const QString& message) { main_->signup_page()->set_status(message); });
     QObject::connect(api_, &Infrastructure::Http::ApiClient::login_succeeded, this, [this]() {
+        main_->clear_navigation();
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
         api_->get_business_list();
         page_navigation(Page::Dashboard);
@@ -103,6 +113,7 @@ AppController::AppController(App::Views::MainWindow* main,
         main_->default_invoice_settings_page()->reset_form();
         for (auto* form : {main_->client_page(), main_->business_settings_page(), main_->stock_settings_page(), main_->account_settings_page()})
             form->set_offline(false);
+        main_->clear_navigation();
     };
     QObject::connect(main_, &App::Views::MainWindow::logged_out, this, [this, clear_session_views]() {
         api_->clear_session();
@@ -257,6 +268,7 @@ void AppController::exit_offline() {
     api_->set_offline(false);
     main_->set_offline(false);
     main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
+    main_->clear_navigation();
     page_navigation(Page::Landing);
 }
 
@@ -313,9 +325,11 @@ void AppController::page_navigation(Page page) {
     case Page::Dashboard:
         // Returning to the dashboard abandons the invoice flow: both steps and the
         // controller's draft are cleared, so the next invoice starts empty.
-        api_->reset_invoice();
-        main_->new_invoice_page()->reset_form(false);
-        main_->new_invoice_stock_page()->reset_invoice();
+        if (!main_->restoring_navigation()) {
+            api_->reset_invoice();
+            main_->new_invoice_page()->reset_form(false);
+            main_->new_invoice_stock_page()->reset_invoice();
+        }
         main_->show_page(main_->dashboard_page());
         break;
     case Page::Items:
@@ -327,6 +341,10 @@ void AppController::page_navigation(Page page) {
         main_->invoices_page()->load_invoices();
         break;
     case Page::NewInvoice:
+        if (main_->restoring_navigation()) {
+            main_->show_page(main_->new_invoice_page());
+            break;
+        }
         main_->new_invoice_stock_page()->reset_invoice();
         main_->show_page(main_->new_invoice_page());
         main_->new_invoice_page()->prepare_invoice(main_->default_invoice_settings_page()->invoice_prefix(),

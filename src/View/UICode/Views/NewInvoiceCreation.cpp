@@ -145,6 +145,7 @@ void InvoiceDetailsInput::create_page_layout() {
         if (color.isValid()) {
             accent_color_ = color.name();
             accent_button_->setText(accent_color_);
+            emit draft_edited();
         }
     });
     auto* payment_terms = UiStyle::label("", content);
@@ -159,6 +160,18 @@ void InvoiceDetailsInput::create_page_layout() {
     paid->setObjectName("invoice_paid");
     base_invoice_form_fields_["paid"] = paid;
     form->addWidget(paid, row, 1);
+    // Returning to the stock step requires re-submitting changed invoice details.
+    connect(client_select_, &QComboBox::activated, this, &InvoiceDetailsInput::draft_edited);
+    for (auto* field : base_invoice_form_fields_) {
+        if (auto* edit = qobject_cast<QLineEdit*>(field))
+            connect(edit, &QLineEdit::textChanged, this, &InvoiceDetailsInput::draft_edited);
+        else if (auto* date = qobject_cast<QDateEdit*>(field))
+            connect(date, &QDateEdit::dateChanged, this, &InvoiceDetailsInput::draft_edited);
+        else if (auto* combo = qobject_cast<QComboBox*>(field))
+            connect(combo, &QComboBox::activated, this, &InvoiceDetailsInput::draft_edited);
+        else if (auto* toggle = qobject_cast<QCheckBox*>(field))
+            connect(toggle, &QCheckBox::clicked, this, &InvoiceDetailsInput::draft_edited);
+    }
     layout->addLayout(form);
 
     auto* buttons = new UiStyle::ActionRow(content);

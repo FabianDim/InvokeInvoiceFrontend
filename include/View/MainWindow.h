@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QToolButton>
+#include <QTabWidget>
 #include <QStackedWidget>
 #include <qlayout.h>
 #include <QComboBox>
@@ -41,6 +43,10 @@ class MainWindow : public QMainWindow {
     ~MainWindow();
     void show_page(QWidget* widget);
     void set_offline(bool offline);
+    void clear_navigation();
+    void forget_stock_step();
+    void reset_business_history();
+    bool restoring_navigation() const { return restoring_; }
 
     LandingPage* landing_page();
     LoginPage* login_page();
@@ -58,10 +64,27 @@ class MainWindow : public QMainWindow {
     DefaultInvoiceSettings* default_invoice_settings_page();
 
   signals:
+    void history_page_requested(Page page);
     void logged_out();
     void offline_exit_requested();
 
   private:
+    struct Destination {
+        QWidget* widget;
+        Page route;
+        int section;
+        bool operator==(const Destination&) const = default;
+    };
+    QList<Destination> history_;
+    int cursor_ = -1;
+    bool restoring_ = false;
+    QToolButton* back_;
+    QToolButton* forward_;
+    void add_page(QWidget* widget, Page route);
+    void record_destination();
+    void move_history(int direction);
+    void update_arrows();
+    bool eventFilter(QObject* target, QEvent* event) override;
     Ui::MainWindow* ui;
     bool offline_ = false;
     QWidget* offline_banner_ = nullptr;

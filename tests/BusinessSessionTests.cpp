@@ -159,6 +159,97 @@ class BusinessSessionTests : public QObject {
     Q_OBJECT
     QTemporaryDir settings_directory_;
   private slots:
+    void browser_navigation_shares_buttons_and_mouse_history() {
+        TestAccountManager account;
+        RecordingServer server;
+        QVERIFY(server.start());
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        window.show();
+        auto* back = window.findChild<QToolButton*>("navigation_back");
+        auto* forward = window.findChild<QToolButton*>("navigation_forward");
+        QVERIFY(back && forward);
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        controller.page_navigation(Page::Signup);
+        controller.page_navigation(Page::Signup);
+        auto* verify = window.signup_page()->findChild<QPushButton*>("existing_verification_button");
+        QVERIFY(verify);
+        verify->click();
+        QVERIFY(window.signup_page()->verification_visible());
+        QTest::mouseClick(window.signup_page()->findChild<QLineEdit*>("verification_email"), Qt::BackButton);
+        QVERIFY(!window.signup_page()->verification_visible());
+        back->click();
+        QVERIFY(window.login_page()->isVisible());
+        QVERIFY(!back->isEnabled() && forward->isEnabled());
+        QTest::mouseClick(window.login_page()->findChild<QLineEdit*>(), Qt::ForwardButton);
+        QVERIFY(window.signup_page()->isVisible());
+        forward->click();
+        QVERIFY(window.signup_page()->verification_visible());
+        QVERIFY(!forward->isEnabled());
+        back->click();
+        controller.page_navigation(Page::Landing);
+        QVERIFY(!forward->isEnabled());
+        window.set_offline(true);
+        controller.page_navigation(Page::BusinessSettings);
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        controller.exit_offline();
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+    }
+
+    void navigation_within_tabs_and_between_businesses() {
+        TestAccountManager account;
+        account.logged_in = true;
+        RecordingServer server;
+        QVERIFY(server.start());
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        window.show();
+        controller.page_navigation(Page::Dashboard);
+        window.dashboard_page()->populate_business_list(business_list());
+        auto* businesses = window.dashboard_page()->findChild<QComboBox*>();
+        QVERIFY(businesses);
+        businesses->setCurrentIndex(1);
+        controller.page_navigation(Page::Items);
+        auto* tabs = window.items_page()->findChild<QTabWidget*>("business_items_tabs");
+        QVERIFY(tabs);
+        tabs->setCurrentIndex(1);
+        tabs->setCurrentIndex(2);
+        QTest::mouseClick(tabs->currentWidget()->findChild<QWidget*>(), Qt::BackButton);
+        QCOMPARE(tabs->currentIndex(), 1);
+        auto* forward = window.findChild<QToolButton*>("navigation_forward");
+        forward->click();
+        QCOMPARE(tabs->currentIndex(), 2);
+        controller.page_navigation(Page::Dashboard);
+        businesses->setCurrentIndex(2);
+        auto* back = window.findChild<QToolButton*>("navigation_back");
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        controller.page_navigation(Page::NewClient);
+        QVERIFY(back->isEnabled());
+        auto* customer_tabs = window.client_page()->findChild<QTabWidget*>("customer_tabs");
+        auto* notes = window.client_page()->findChild<QPlainTextEdit*>("customer_notes");
+        QVERIFY(customer_tabs && notes);
+        customer_tabs->setCurrentIndex(customer_tabs->count() - 1);
+        notes->setPlainText("Synthetic unsaved draft");
+        {
+            QDialog modal(&window);
+            modal.setModal(true);
+            modal.show();
+            QTest::mouseClick(&modal, Qt::BackButton);
+            QCOMPARE(customer_tabs->currentIndex(), customer_tabs->count() - 1);
+        }
+        QTest::mouseClick(notes->viewport(), Qt::BackButton);
+        QCOMPARE(customer_tabs->currentIndex(), 0);
+        forward->click();
+        QCOMPARE(customer_tabs->currentIndex(), customer_tabs->count() - 1);
+        QCOMPARE(notes->toPlainText(), "Synthetic unsaved draft");
+        account.logOut();
+        back->click();
+        QVERIFY(window.login_page()->isVisible());
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+    }
+
     void subscription_banner_links_to_pricing_and_can_be_dismissed() {
         TestAccountManager account;
         App::Views::MainWindow window(account);

@@ -16,6 +16,7 @@ NewInvoiceStock::NewInvoiceStock(QWidget* parent) : QWidget(parent) {
 }
 
 void NewInvoiceStock::reset_invoice() {
+    emit invoice_reset();
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.reset_invoice");
     ++stock_request_;
     shortage_policy_ = "reject";
@@ -195,6 +196,7 @@ void NewInvoiceStock::create_page_layout() {
     create_invoice_pdf = new QPushButton("Finish invoice", content);
     create_invoice_pdf->setObjectName("invoice_finish");
     back_button_ = new QPushButton("Back to dashboard", content);
+    back_button_->setProperty("navigationLeaveGuard", true);
     UiStyle::button(create_invoice_pdf, "primary");
     UiStyle::button(back_button_);
     layout->addLayout(create_item_entry_form());
