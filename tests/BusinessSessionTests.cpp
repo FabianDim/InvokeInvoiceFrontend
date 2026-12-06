@@ -4,6 +4,7 @@
 #include "Domain/Invoices/InvoiceRecord.h"
 #include "Application/Accounts/FrontendAccountSession.h"
 #include <QtTest>
+#include <QPropertyAnimation>
 #include <QHttpServer>
 #include <QTcpServer>
 #include <QUrlQuery>
@@ -1820,6 +1821,35 @@ class BusinessSessionTests : public QObject {
         QVERIFY(finish->isEnabled());
     }
 
+    void login_feedback_handles_retries_and_service_errors() {
+        App::Views::LoginPage page;
+        page.show();
+        auto* submit = page.findChild<QPushButton*>("login_button_");
+        auto* feedback = page.findChild<QLabel*>("login_feedback");
+        auto* pulse = page.findChild<QPropertyAnimation*>("credential_rejection_pulse");
+        QVERIFY(submit && feedback && pulse);
+        QSignalSpy requests(&page, &App::Views::LoginPage::login_requested);
+        for (int attempt = 1; attempt <= 2; ++attempt) {
+            submit->click();
+            QCOMPARE(submit->text(), QString("Signing in…"));
+            QVERIFY(!submit->isEnabled());
+            QVERIFY(!feedback->isVisible());
+            submit->click();
+            QCOMPARE(requests.count(), attempt);
+            page.show_login_failure("Invalid email or password", true);
+            QVERIFY(submit->isEnabled());
+            QVERIFY(feedback->isVisible());
+            QCOMPARE(feedback->text(), QString("Invalid email or password"));
+            QCOMPARE(pulse->currentTime(), 0);
+            QVERIFY(feedback->mapTo(&page, QPoint{}).y() < submit->mapTo(&page, QPoint{}).y());
+        }
+        submit->click();
+        page.show_login_failure("Connection refused", false);
+        QCOMPARE(pulse->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(feedback->text(), QString("Connection refused"));
+        QVERIFY(submit->isEnabled());
+    }
+
     void remote_login_carries_session_and_reports_errors() {
         QHttpServer http;
         auto* tcp = new QTcpServer(&http);
@@ -1859,11 +1889,13 @@ class BusinessSessionTests : public QObject {
         body = R"({"error":"Invalid email or password"})";
         api.do_login("alice@example.invalid", "incorrect", false);
         QTRY_COMPARE(failure.count(), 1);
+        QVERIFY(failure.first().at(1).toBool());
         QCOMPARE(failure.takeFirst().at(0).toString(), QString("Invalid email or password"));
         status = 503;
         body = R"({"error":"The server could not connect to the database."})";
         api.do_login("alice@example.invalid", "test-password", false);
         QTRY_COMPARE(failure.count(), 1);
+        QVERIFY(!failure.first().at(1).toBool());
         QCOMPARE(failure.takeFirst().at(0).toString(), QString("The server could not connect to the database."));
         status = 200;
         body = R"({"ok":true})";

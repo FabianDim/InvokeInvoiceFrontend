@@ -9,6 +9,7 @@
 #include "Infrastructure/Enums/RouteEnums.h"
 
 class QLabel;
+class QPropertyAnimation;
 
 namespace App {
 namespace Views {
@@ -19,6 +20,7 @@ class LoginPage : public QWidget {
     ~LoginPage() = default;
 
   public slots:
+    void show_login_failure(const QString& message, bool credentials_rejected);
     void set_status(const QString& message);
 
   signals:
@@ -42,6 +44,7 @@ class LoginPage : public QWidget {
 
     QPushButton* login_button_;
     QLabel* status_label_;
+    QPropertyAnimation* rejection_pulse_;
 };
 } // namespace Views
 } // namespace App
