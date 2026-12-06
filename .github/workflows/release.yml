@@ -104,20 +104,31 @@ jobs:
             gh release edit $env:RELEASE_TAG --draft=false --latest
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-  native:
+  linux:
     needs: release
     permissions:
       contents: read
-    uses: ./.github/workflows/native.yml
+    uses: ./.github/workflows/native-platform.yml
     with:
+      system: linux
+      runner: ubuntu-24.04
+      version: ${{ needs.release.outputs.version }}
+  macos:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-platform.yml
+    with:
+      system: macos-internal
+      runner: macos-15
       version: ${{ needs.release.outputs.version }}
   publish-linux:
-    needs: [release, native]
+    needs: [release, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: package-linux
           path: package

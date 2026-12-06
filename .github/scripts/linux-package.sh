@@ -20,7 +20,7 @@ Icon=invoke-ibms
 Categories=Office;Finance;
 EOF
 touch debian/control
-deps=$(dpkg-shlibdeps --ignore-missing-info -O "$root/usr/bin/invoke-ibms")
+deps=$(dpkg-shlibdeps -O "$root/usr/bin/invoke-ibms")
 cat > "$root/DEBIAN/control" <<EOF
 Package: invoke-ibms
 Version: $VERSION
