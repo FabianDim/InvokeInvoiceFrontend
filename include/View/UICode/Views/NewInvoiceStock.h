@@ -62,11 +62,13 @@ class NewInvoiceStock : public QWidget {
     QLineEdit* product_id_;
     QLabel* status_label_;
     QLabel* totals_label_;
+    QPushButton* adjustment_toggle_;
     QWidget* adjustment_panel_;
     QComboBox* adjustment_kind_;
     QDoubleSpinBox* adjustment_amount_;
     QLineEdit* adjustment_reason_;
     QLabel* review_label_;
+    QLabel* review_details_;
     QPushButton* revise_;
     QString base_currency_, target_currency_, review_id_;
     bool review_pending_ = false;

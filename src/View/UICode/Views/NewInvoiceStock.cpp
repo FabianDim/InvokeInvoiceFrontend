@@ -18,6 +18,7 @@ NewInvoiceStock::NewInvoiceStock(QWidget* parent) : QWidget(parent) {
 
 void NewInvoiceStock::reset_invoice() {
     clear_review();
+    adjustment_toggle_->setChecked(false);
     adjustment_amount_->setValue(0);
     adjustment_reason_->clear();
     adjustment_kind_->setCurrentIndex(0);
@@ -210,6 +211,12 @@ void NewInvoiceStock::create_page_layout() {
     UiStyle::button(create_invoice_pdf, "primary");
     UiStyle::button(back_button_);
     layout->addLayout(create_item_entry_form());
+    adjustment_toggle_ = new QPushButton("Price adjustment", content);
+    UiStyle::button(adjustment_toggle_, "link");
+    adjustment_toggle_->setProperty("controlSize", "link");
+    adjustment_toggle_->setCheckable(true);
+    adjustment_toggle_->hide();
+    layout->addWidget(adjustment_toggle_, 0, Qt::AlignLeft);
     adjustment_panel_ = new QWidget(content);
     auto* adjustment_form = new QFormLayout(adjustment_panel_);
     adjustment_form->setContentsMargins(0, 0, 0, 0);
@@ -222,16 +229,28 @@ void NewInvoiceStock::create_page_layout() {
     adjustment_amount_->setObjectName("invoice_adjustment_amount");
     adjustment_reason_ = new QLineEdit(adjustment_panel_);
     adjustment_reason_->setMaxLength(240);
-    adjustment_form->addRow("Price adjustment", adjustment_kind_);
+    adjustment_form->addRow("Adjustment type", adjustment_kind_);
     adjustment_form->addRow("Amount", adjustment_amount_);
     adjustment_form->addRow("Reason (optional)", adjustment_reason_);
     adjustment_panel_->hide();
     layout->addWidget(adjustment_panel_);
+    connect(adjustment_toggle_, &QPushButton::toggled, this, [this](bool open) {
+        adjustment_panel_->setVisible(open);
+        if (!open) {
+            adjustment_amount_->setValue(0);
+            adjustment_reason_->clear();
+        }
+    });
     review_label_ = UiStyle::label("", content, "sectionTitle");
     review_label_->setObjectName("invoice_payable_review");
     review_label_->setTextFormat(Qt::PlainText);
     review_label_->setWordWrap(true);
     layout->addWidget(review_label_);
+    review_details_ = UiStyle::label("", content, "subtitle");
+    review_details_->setTextFormat(Qt::PlainText);
+    review_details_->setWordWrap(true);
+    review_details_->hide();
+    layout->addWidget(review_details_);
     revise_ = new QPushButton("Edit invoice", content);
     UiStyle::button(revise_);
     revise_->hide();
@@ -408,6 +427,7 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
             review_pending_ = true;
             saving_pdf_ = true;
             set_saving_stock(false);
+            adjustment_toggle_->setEnabled(false);
             adjustment_panel_->setEnabled(false);
             UiStyle::message(status_label_, "Preparing invoice review…");
             emit review_requested(stock_items, {{"Kind", adjustment_kind_->currentData().toString()},
@@ -530,6 +550,7 @@ void NewInvoiceStock::pdf_generated(const QString& path) {
 void NewInvoiceStock::pdf_failed(const QString& message) {
     review_pending_ = false;
     revise_->setEnabled(true);
+    adjustment_toggle_->setEnabled(review_id_.isEmpty());
     adjustment_panel_->setEnabled(review_id_.isEmpty());
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.pdf_failed");
     saving_pdf_ = false;
@@ -582,8 +603,10 @@ void NewInvoiceStock::clear_review() {
     review_id_.clear();
     review_pending_ = false;
     review_label_->clear();
+    review_details_->hide();
     revise_->hide();
     revise_->setEnabled(true);
+    adjustment_toggle_->setEnabled(true);
     adjustment_panel_->setEnabled(true);
 }
 
@@ -605,7 +628,12 @@ void NewInvoiceStock::set_review(const QJsonObject& result) {
     if (base != currency) summary += "\nInvoice total in business currency: " + base + " " + amount("BaseTotalEquivalentCents")
         + "\n1 " + base + " = " + result.value("Rate").toString() + " " + currency + " · "
         + result.value("RateDate").toString() + " · " + result.value("RateSource").toString();
-    totals_label_->setText(summary);
+    if (adjustment_amount_->value() > 0) summary += "\n" + adjustment_kind_->currentText() + ": " + currency + " " +
+        QString::number(adjustment_amount_->value(), 'f', 2);
+    review_details_->setText(summary);
+    review_details_->show();
+    adjustment_panel_->hide();
+    adjustment_toggle_->hide();
     UiStyle::message(status_label_, {});
     revise_->show();
     create_invoice_pdf->setEnabled(true);
@@ -615,7 +643,8 @@ void NewInvoiceStock::set_review(const QJsonObject& result) {
 
 void NewInvoiceStock::update_totals() {
     const bool configured = !offline_ && !base_currency_.isEmpty();
-    adjustment_panel_->setVisible(configured);
+    adjustment_toggle_->setVisible(configured && review_id_.isEmpty());
+    adjustment_panel_->setVisible(configured && adjustment_toggle_->isChecked() && review_id_.isEmpty());
     adjustment_amount_->setPrefix(target_currency_ + " ");
     if (configured && !invoice_finalized_) create_invoice_pdf->setText("Review invoice");
     Domain::Invoices::Amounts totals;

@@ -43,7 +43,7 @@ class ClientPreferencesForm : public QWidget {
         heading->addStretch();
         heading->addWidget(UiStyle::label("EXCLUDING GST", this, "pricingBadge"));
         layout->addLayout(heading);
-        auto* help = UiStyle::label("Set a price for this customer, or leave it blank to use the default.", this, "body");
+        auto* help = UiStyle::label("Enter prices in the business catalog currency. Leave a price blank to use the stock default.", this, "body");
         help->setWordWrap(true);
         layout->addWidget(help);
         prices_ = new QTableWidget(0, 3, this);
