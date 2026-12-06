@@ -2,12 +2,12 @@ QWidget { background-color: #f3f2ec; color: #24372f; font-family: "Segoe UI"; fo
 QLabel { background: transparent; }
 QFrame#brand_bar { background: #20362e; border-bottom: 3px solid #d5ef85; }
 QToolButton#navigation_back, QToolButton#navigation_forward {
-    background: #2d453a; color: #d5ef85; border: 1px solid #536c5c; border-radius: 18px; padding: 0;
+    background: #253b32; color: #c1d0c4; border: 1px solid #3b5146; border-radius: 18px; padding: 0;
 }
-QToolButton#navigation_back:hover, QToolButton#navigation_forward:hover { background: #405c49; }
+QToolButton#navigation_back:hover, QToolButton#navigation_forward:hover { background: #354e40; color: #d5ef85; }
 QToolButton#navigation_back:pressed, QToolButton#navigation_forward:pressed { background: #192d24; }
 QToolButton#navigation_back:focus, QToolButton#navigation_forward:focus { border: 2px solid #d5ef85; }
-QToolButton#navigation_back:disabled, QToolButton#navigation_forward:disabled { color: #84998a; background: #263d32; }
+QToolButton#navigation_back:disabled, QToolButton#navigation_forward:disabled { color: #788b80; background: #20362e; border-color: #33493d; }
 QLabel#invoke_systems_logo { background: transparent; border: none; }
 QLabel[role="wordmark"] { color: #fafbf4; font-size: 28px; font-weight: 700; }
 QLabel[role="brandMark"] { background: #d5ef85; color: #20362e; border-radius: 10px; font-size: 25px; font-weight: 700; }
