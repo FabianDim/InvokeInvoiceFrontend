@@ -798,6 +798,10 @@ void Infrastructure::Http::ApiClient::invoice_details(const QJsonDocument& invoi
         }
     }
     const auto business = current_business_;
+    if (business.value("CurrencyPricing").toBool() && business.value("BaseCurrency").toString().isEmpty()) {
+        emit invoice_failed("Choose the currency of your existing catalog prices in Business invoice settings, then start the invoice again.");
+        return;
+    }
     QUrl url = baseUrl_;
     url.setPath("/invoices/invoice_start");
     auto request = make_request(url);
