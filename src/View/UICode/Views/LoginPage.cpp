@@ -1,6 +1,11 @@
 #include "Infrastructure/Logging/Logging.h"
 #include "View/UICode/Views/LoginPage.h"
-#include <QDebug>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QStyle>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 #include <QFormLayout>
 #include <QLabel>
 #include <QDesktopServices>
@@ -36,6 +41,15 @@ void LoginPage::createPageLayout() {
     password_input_->setProperty("role", "input");
     login_button_ = new QPushButton("Login", button_layout_);
     status_label_ = UiStyle::label("", button_layout_, "status");
+    status_label_->setObjectName("login_feedback");
+    auto* opacity = new QGraphicsOpacityEffect(status_label_);
+    opacity->setOpacity(1.0);
+    status_label_->setGraphicsEffect(opacity);
+    rejection_pulse_ = new QPropertyAnimation(opacity, "opacity", this);
+    rejection_pulse_->setObjectName("credential_rejection_pulse");
+    rejection_pulse_->setDuration(360);
+    rejection_pulse_->setStartValue(0.65);
+    rejection_pulse_->setEndValue(1.0);
     status_label_->hide();
     login_button_->setObjectName("login_button_");
     UiStyle::button(login_button_, "primary");
@@ -94,6 +108,7 @@ void LoginPage::createPageLayout() {
     inner_layout_->addWidget(subtitle);
     inner_layout_->addWidget(form_layout_);
     inner_layout_->addWidget(remember_me_layout_);
+    inner_layout_->addWidget(status_label_);
     inner_layout_->addWidget(button_layout_);
     auto* offline = new QPushButton("Try a demo invoice", this);
     offline->setObjectName("offline_invoice_button");
@@ -105,10 +120,13 @@ void LoginPage::createPageLayout() {
     demo_hint->setAlignment(Qt::AlignLeft);
     inner_layout_->addWidget(demo_hint);
     connect(offline, &QPushButton::clicked, this, &LoginPage::offline_requested);
-    inner_layout_->addWidget(status_label_);
 }
 
 void LoginPage::on_login_clicked() {
+    if (!login_button_->isEnabled()) return;
+    set_status({});
+    login_button_->setText(tr("Signing in…"));
+    login_button_->setEnabled(false);
     QString email = email_input_->text();
     QString password = password_input_->text();
     const QString trimmed_email = email.trimmed();
@@ -119,6 +137,24 @@ void LoginPage::on_login_clicked() {
 }
 
 void LoginPage::set_status(const QString& message) {
+    rejection_pulse_->stop();
+    static_cast<QGraphicsOpacityEffect*>(status_label_->graphicsEffect())->setOpacity(1.0);
+    login_button_->setText(tr("Login"));
+    login_button_->setEnabled(true);
+    status_label_->setStyleSheet({});
     UiStyle::message(status_label_, message);
     status_label_->setVisible(!message.isEmpty());
+}
+
+void LoginPage::show_login_failure(const QString& message, bool credentials_rejected) {
+    set_status(message);
+    status_label_->setStyleSheet(credentials_rejected
+        ? "background: #f9ece7; color: #813929; border-left: 3px solid #ac5542; padding: 7px;"
+        : "background: #f4efdf; color: #655126; border-left: 3px solid #90783b; padding: 7px;");
+    if (!credentials_rejected || !style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) return;
+#ifdef Q_OS_WIN
+    BOOL animations = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0) && !animations) return;
+#endif
+    rejection_pulse_->start();
 }

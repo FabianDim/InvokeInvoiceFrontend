@@ -86,7 +86,7 @@ class ApiClient : public QObject {
     void pdf_failed(const QString& message);
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
-    void login_failed(const QString& message);
+    void login_failed(const QString& message, bool credentials_rejected = false);
     void signup_succeeded();
     void verification_required(const QString& email);
     void verification_succeeded();
