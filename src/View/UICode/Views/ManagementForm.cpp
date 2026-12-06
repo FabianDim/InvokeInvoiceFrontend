@@ -478,6 +478,8 @@ void App::Views::ManagementForm::set_offline(bool offline) {
     set_saving(false);
     if (customer_form_) customer_form_->set_values({});
     if (client_preferences_) {
+        if (auto* picker = client_preferences_->findChild<QComboBox*>("client_invoice_currency"))
+            picker->setEnabled(!offline);
         client_preferences_->set_values({});
         client_preferences_->set_stock({});
         client_business_id_.clear();

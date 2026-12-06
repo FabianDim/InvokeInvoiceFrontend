@@ -4,6 +4,7 @@
 #include "View/UICode/Views/NewInvoiceStock.h"
 #include "View/UiStyle.h"
 #include <QGroupBox>
+#include <QFormLayout>
 #include <QJsonDocument>
 #include <QScrollArea>
 #include <QMessageBox>
@@ -16,6 +17,11 @@ NewInvoiceStock::NewInvoiceStock(QWidget* parent) : QWidget(parent) {
 }
 
 void NewInvoiceStock::reset_invoice() {
+    clear_review();
+    adjustment_toggle_->setChecked(false);
+    adjustment_amount_->setValue(0);
+    adjustment_reason_->clear();
+    adjustment_kind_->setCurrentIndex(0);
     emit invoice_reset();
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.reset_invoice");
     ++stock_request_;
@@ -54,6 +60,7 @@ void NewInvoiceStock::business_selected(const QJsonObject& business) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.business_selected");
     const auto registered = Domain::Business::gst_registered(business);
     const bool changed = registered != gst_registered_;
+    base_currency_ = business.value("BaseCurrency").toString();
     gst_registered_ = registered;
     const auto id = business.value("_id").toString();
     if (id != business_id_ || id.isEmpty() || changed) {
@@ -76,7 +83,11 @@ void NewInvoiceStock::populate_stock_list(const QJsonDocument& list) {
 }
 
 void NewInvoiceStock::client_selected(const QJsonObject& client) {
+    clear_review();
     client_ = client;
+    target_currency_ = client.value("InvoiceCurrency").toString();
+    if (target_currency_.isEmpty()) target_currency_ = base_currency_;
+    update_totals();
     update_stock_price();
 }
 
@@ -200,6 +211,55 @@ void NewInvoiceStock::create_page_layout() {
     UiStyle::button(create_invoice_pdf, "primary");
     UiStyle::button(back_button_);
     layout->addLayout(create_item_entry_form());
+    adjustment_toggle_ = new QPushButton("Price adjustment", content);
+    UiStyle::button(adjustment_toggle_, "link");
+    adjustment_toggle_->setProperty("controlSize", "link");
+    adjustment_toggle_->setCheckable(true);
+    adjustment_toggle_->hide();
+    layout->addWidget(adjustment_toggle_, 0, Qt::AlignLeft);
+    adjustment_panel_ = new QWidget(content);
+    auto* adjustment_form = new QFormLayout(adjustment_panel_);
+    adjustment_form->setContentsMargins(0, 0, 0, 0);
+    adjustment_kind_ = new QComboBox(adjustment_panel_);
+    adjustment_kind_->addItem("Fixed discount", "discount");
+    adjustment_kind_->addItem("Fixed surcharge", "surcharge");
+    adjustment_amount_ = new QDoubleSpinBox(adjustment_panel_);
+    adjustment_amount_->setDecimals(2);
+    adjustment_amount_->setRange(0, 1000000000);
+    adjustment_amount_->setObjectName("invoice_adjustment_amount");
+    adjustment_reason_ = new QLineEdit(adjustment_panel_);
+    adjustment_reason_->setMaxLength(240);
+    adjustment_form->addRow("Adjustment type", adjustment_kind_);
+    adjustment_form->addRow("Amount", adjustment_amount_);
+    adjustment_form->addRow("Reason (optional)", adjustment_reason_);
+    adjustment_panel_->hide();
+    layout->addWidget(adjustment_panel_);
+    connect(adjustment_toggle_, &QPushButton::toggled, this, [this](bool open) {
+        adjustment_panel_->setVisible(open);
+        if (!open) {
+            adjustment_amount_->setValue(0);
+            adjustment_reason_->clear();
+        }
+    });
+    review_label_ = UiStyle::label("", content, "sectionTitle");
+    review_label_->setObjectName("invoice_payable_review");
+    review_label_->setTextFormat(Qt::PlainText);
+    review_label_->setWordWrap(true);
+    layout->addWidget(review_label_);
+    review_details_ = UiStyle::label("", content, "subtitle");
+    review_details_->setTextFormat(Qt::PlainText);
+    review_details_->setWordWrap(true);
+    review_details_->hide();
+    layout->addWidget(review_details_);
+    revise_ = new QPushButton("Edit invoice", content);
+    UiStyle::button(revise_);
+    revise_->hide();
+    layout->addWidget(revise_);
+    connect(revise_, &QPushButton::clicked, this, [this] {
+        clear_review();
+        set_saving_stock(false);
+        update_totals();
+    });
     status_label_ = UiStyle::label("", content, "status");
     status_label_->setObjectName("invoice_stock_status");
     status_label_->setTextFormat(Qt::PlainText);
@@ -363,6 +423,19 @@ QLayout* NewInvoiceStock::create_item_entry_form() {
             UiStyle::message(status_label_, "Add at least one item before finishing the invoice.");
             return;
         }
+        if (!offline_ && !base_currency_.isEmpty() && review_id_.isEmpty() && !invoice_finalized_) {
+            review_pending_ = true;
+            saving_pdf_ = true;
+            set_saving_stock(false);
+            adjustment_toggle_->setEnabled(false);
+            adjustment_panel_->setEnabled(false);
+            UiStyle::message(status_label_, "Preparing invoice review…");
+            emit review_requested(stock_items, {{"Kind", adjustment_kind_->currentData().toString()},
+                {"Cents", QString::number(std::llround(adjustment_amount_->value() * 100))},
+                {"Reason", adjustment_reason_->text().trimmed()}});
+            return;
+        }
+        revise_->setEnabled(false);
         saving_pdf_ = true;
         set_saving_stock(false);
         UiStyle::message(status_label_, "Creating and saving PDF...");
@@ -410,9 +483,9 @@ void NewInvoiceStock::update_item_source() {
 
 void NewInvoiceStock::set_saving_stock(bool saving) {
     saving_stock_ = saving;
-    entry_widget_->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_);
+    entry_widget_->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_ && review_id_.isEmpty());
     for (auto* row : item_rows_)
-        row->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_);
+        row->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_ && review_id_.isEmpty());
     back_button_->setEnabled(!saving && !saving_pdf_);
     create_invoice_pdf->setEnabled(!saving && !saving_pdf_);
 }
@@ -466,6 +539,8 @@ void NewInvoiceStock::pdf_generated(const QString& path) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.pdf_generated");
     saving_pdf_ = false;
     invoice_finalized_ = true;
+    revise_->hide();
+    adjustment_panel_->setEnabled(false);
     set_saving_stock(false);
     UiStyle::message(status_label_, "PDF saved to " + path);
     entry_widget_->setEnabled(false);
@@ -473,6 +548,10 @@ void NewInvoiceStock::pdf_generated(const QString& path) {
 }
 
 void NewInvoiceStock::pdf_failed(const QString& message) {
+    review_pending_ = false;
+    revise_->setEnabled(true);
+    adjustment_toggle_->setEnabled(review_id_.isEmpty());
+    adjustment_panel_->setEnabled(review_id_.isEmpty());
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "NewInvoiceStock.pdf_failed");
     saving_pdf_ = false;
     set_saving_stock(false);
@@ -520,11 +599,63 @@ void NewInvoiceStock::show_stock_shortage(const QJsonArray& items) {
     dialog->open();
 }
 
+void NewInvoiceStock::clear_review() {
+    review_id_.clear();
+    review_pending_ = false;
+    review_label_->clear();
+    review_details_->hide();
+    revise_->hide();
+    revise_->setEnabled(true);
+    adjustment_toggle_->setEnabled(true);
+    adjustment_panel_->setEnabled(true);
+}
+
+void NewInvoiceStock::set_review(const QJsonObject& result) {
+    if (!review_pending_) return;
+    review_pending_ = false;
+    saving_pdf_ = false;
+    review_id_ = result.value("ReviewID").toString();
+    const auto currency = result.value("Currency").toString();
+    const auto base = result.value("BaseCurrency").toString();
+    auto amount = [&](const char* key) {
+        const auto cents = result.value(key).toString().toLongLong();
+        return QString("%1.%2").arg(cents / 100).arg(cents % 100, 2, 10, QChar('0'));
+    };
+    const auto payable = currency + " " + amount("AmountDueCents");
+    review_label_->setText(base == currency ? "Amount due: " + payable :
+        "Your customer will be invoiced in " + currency + "\nAmount due: " + payable);
+    auto summary = "Subtotal: " + currency + " " + amount("SubtotalCents") + "   GST: " + currency + " " + amount("GstCents");
+    if (base != currency) summary += "\nInvoice total in business currency: " + base + " " + amount("BaseTotalEquivalentCents")
+        + "\n1 " + base + " = " + result.value("Rate").toString() + " " + currency + " · "
+        + result.value("RateDate").toString() + " · " + result.value("RateSource").toString();
+    if (adjustment_amount_->value() > 0) summary += "\n" + adjustment_kind_->currentText() + ": " + currency + " " +
+        QString::number(adjustment_amount_->value(), 'f', 2);
+    review_details_->setText(summary);
+    review_details_->show();
+    adjustment_panel_->hide();
+    adjustment_toggle_->hide();
+    UiStyle::message(status_label_, {});
+    revise_->show();
+    create_invoice_pdf->setEnabled(true);
+    back_button_->setEnabled(true);
+    create_invoice_pdf->setText("Issue invoice");
+}
+
 void NewInvoiceStock::update_totals() {
+    const bool configured = !offline_ && !base_currency_.isEmpty();
+    adjustment_toggle_->setVisible(configured && review_id_.isEmpty());
+    adjustment_panel_->setVisible(configured && adjustment_toggle_->isChecked() && review_id_.isEmpty());
+    adjustment_amount_->setPrefix(target_currency_ + " ");
+    if (configured && !invoice_finalized_) create_invoice_pdf->setText("Review invoice");
     Domain::Invoices::Amounts totals;
     for (const auto& value : stock_items) {
         const auto line = value.toObject();
         totals.add(line.value("Price").toDouble(), line.value("Quantity").toInt(), gst_registered_);
+    }
+    if (configured && base_currency_ != target_currency_) {
+        totals_label_->setText("Catalog subtotal: " + base_currency_ + " " + QString::number(totals.subtotal, 'f', 2)
+            + " · Your customer will be invoiced in " + target_currency_ + ".");
+        return;
     }
     totals_label_->setText(QString("Subtotal: $%1   |   GST%2: $%3   |   Total: $%4")
         .arg(totals.subtotal, 0, 'f', 2).arg(gst_registered_ ? " (10%)" : " (not registered)")
