@@ -21,6 +21,14 @@
 
 using namespace App::Views;
 
+namespace {
+QString recorded_currency(const QJsonObject& record) {
+    const auto code = record.value("Currency").toString();
+    return code == "AUD" || code == "USD" ? code : QStringLiteral("Unrecorded");
+}
+}
+
+
 InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     auto* content = UiStyle::page_content(this, 1200);
     auto* layout = new QVBoxLayout(content);
@@ -221,8 +229,14 @@ void InvoicesPage::render() {
         const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
         const bool overdue = !record.value("Paid").toBool() && due.isValid() && due < QDate::currentDate();
         const auto client_name = record.value("ClientName").toString();
+        const auto currency = recorded_currency(record);
+        auto total = QStringLiteral("Not recorded");
+        if (record.value("Total").isDouble()) {
+            total = QString::number(record.value("Total").toDouble(), 'f', 2);
+            total = currency == "Unrecorded" ? total + " (currency unrecorded)" : currency + " " + total;
+        }
         const QStringList cells{record.value("InvoiceNumber").toString(), client_name.isEmpty() ? "Not recorded" : client_name,
-            date("DateCreated"), date("DateDue"), record.value("Total").isDouble() ? QString::number(record.value("Total").toDouble(), 'f', 2) : "Not recorded",
+            date("DateCreated"), date("DateDue"), total,
             record.value("Paid").toBool() ? "Paid" : overdue ? "Unpaid - OVERDUE" : "Unpaid"};
         for (int col = 0; col < cells.size(); ++col) {
             auto* item = new QTableWidgetItem(cells[col]);
@@ -294,7 +308,7 @@ void InvoicesPage::save_register(const QString& path, const QJsonArray& rows) {
         const auto paid = row.value("Paid");
         const QStringList cells{row.value("DateCreated").toString(), "\"" + number + "\"",
             paid.isBool() ? (paid.toBool() ? "Paid" : "Unpaid") : "Unrecorded",
-            amount("Subtotal"), amount("GST"), amount("Total"), "Unrecorded"};
+            amount("Subtotal"), amount("GST"), amount("Total"), recorded_currency(row)};
         csv += cells.join(',').toUtf8() + "\r\n";
     }
     if (output.write(csv) != csv.size() || !output.commit()) { set_error("Could not save the complete register."); return; }

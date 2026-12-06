@@ -764,6 +764,7 @@ void Infrastructure::Http::ApiClient::reset_invoice() {
 void Infrastructure::Http::ApiClient::invoice_details(const QJsonDocument& invoice) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.invoice_details");
     const auto generation = ++invoice_generation_;
+    invoice_review_id_.clear();
     invoice_directory_.clear();
     invoice_filename_.clear();
     if (offline_) {
@@ -797,6 +798,10 @@ void Infrastructure::Http::ApiClient::invoice_details(const QJsonDocument& invoi
         }
     }
     const auto business = current_business_;
+    if (business.value("CurrencyPricing").toBool() && business.value("BaseCurrency").toString().isEmpty()) {
+        emit invoice_failed("Choose the currency of your existing catalog prices in Business invoice settings, then start the invoice again.");
+        return;
+    }
     QUrl url = baseUrl_;
     url.setPath("/invoices/invoice_start");
     auto request = make_request(url);
@@ -837,6 +842,28 @@ void Infrastructure::Http::ApiClient::invoice_details(const QJsonDocument& invoi
     } catch (const std::exception& e) {
         qCWarning(Infrastructure::Logging::http) << "event=invoice.request.exception";
     }
+}
+
+void Infrastructure::Http::ApiClient::preview_invoice(const QJsonArray& items, const QJsonObject& adjustment) {
+    invoice_review_id_.clear();
+    const auto generation = invoice_generation_;
+    auto url = baseUrl_;
+    url.setPath("/invoices/preview");
+    auto request = make_request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setTransferTimeout(10000);
+    auto* reply = networkManager_->post(request, QJsonDocument(QJsonObject{{"items", items}, {"adjustment", adjustment}}).toJson());
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+        reply->deleteLater();
+        if (generation != invoice_generation_) return;
+        const auto result = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || result.value("ReviewID").toString().isEmpty()) {
+            emit pdf_failed(result.value("error").toString("Invoice review is unavailable. Retry before issuing."));
+            return;
+        }
+        invoice_review_id_ = result.value("ReviewID").toString();
+        emit invoice_reviewed(result);
+    });
 }
 
 void Infrastructure::Http::ApiClient::stock_list(const QJsonDocument& stock) {
@@ -906,9 +933,9 @@ void Infrastructure::Http::ApiClient::finish_stock_list(const QJsonDocument& sto
     auto request = make_request(url);
     request.setRawHeader("Accept", "application/pdf");
     const auto payload =
-        shortage_policy == "reject"
+        shortage_policy == "reject" && invoice_review_id_.isEmpty()
             ? stock
-            : QJsonDocument(QJsonObject{{"items", stock.array()}, {"stockShortagePolicy", shortage_policy}});
+            : QJsonDocument(QJsonObject{{"items", stock.array()}, {"ReviewID", invoice_review_id_}, {"stockShortagePolicy", shortage_policy}});
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     auto* reply = networkManager_->post(request, payload.toJson(QJsonDocument::Compact));
     Infrastructure::Logging::traceReply(reply);

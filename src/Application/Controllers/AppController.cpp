@@ -234,6 +234,10 @@ AppController::AppController(App::Views::MainWindow* main,
                      &App::Views::NewInvoiceStock::add_item_list_to_invoice,
                      api_,
                      &Infrastructure::Http::ApiClient::stock_list);
+    connect(main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::review_requested,
+            api_, &Infrastructure::Http::ApiClient::preview_invoice);
+    connect(api_, &Infrastructure::Http::ApiClient::invoice_reviewed,
+            main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::set_review);
     connect(main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::resolve_stock_shortage,
             api_, &Infrastructure::Http::ApiClient::finish_stock_list);
     connect(api_, &Infrastructure::Http::ApiClient::stock_shortage,

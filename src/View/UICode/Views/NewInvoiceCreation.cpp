@@ -286,6 +286,10 @@ void InvoiceDetailsInput::update_client_selection() {
     update_due_date();
     emit client_selected(client);
     QStringList details;
+    const auto base = filename_business_.value("BaseCurrency").toString();
+    const auto target = client.value("InvoiceCurrency").toString();
+    if (!base.isEmpty() && !target.isEmpty() && target != base)
+        details.append("Customer invoice currency: " + target + ". Enter item prices in " + base + ".");
     for (const auto& key : {"ContactName", "Address", "Email", "Phone"}) {
         if (!client.value(key).toString().isEmpty())
             details.append(client.value(key).toString());

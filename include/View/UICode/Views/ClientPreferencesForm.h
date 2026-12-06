@@ -16,6 +16,15 @@ class ClientPreferencesForm : public QWidget {
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(12);
         auto* form = new QFormLayout;
+        currency_ = new QComboBox(this);
+        currency_->setObjectName("client_invoice_currency");
+        currency_->addItem("Use business currency", "");
+        currency_->addItem("AUD – Australian dollar", "AUD");
+        currency_->addItem("USD – US dollar", "USD");
+        currency_->setProperty("role", "input");
+        auto* currency_label = UiStyle::field_label("Invoice currency", this);
+        currency_label->setBuddy(currency_);
+        form->addRow(currency_label, currency_);
         terms_ = new QComboBox(this);
         terms_->setObjectName("client_payment_terms");
         terms_->setProperty("role", "input");
@@ -34,7 +43,7 @@ class ClientPreferencesForm : public QWidget {
         heading->addStretch();
         heading->addWidget(UiStyle::label("EXCLUDING GST", this, "pricingBadge"));
         layout->addLayout(heading);
-        auto* help = UiStyle::label("Set a price for this customer, or leave it blank to use the default.", this, "body");
+        auto* help = UiStyle::label("Enter prices in the business catalog currency. Leave a price blank to use the stock default.", this, "body");
         help->setWordWrap(true);
         layout->addWidget(help);
         prices_ = new QTableWidget(0, 3, this);
@@ -66,6 +75,7 @@ class ClientPreferencesForm : public QWidget {
         layout->addWidget(status_);
     }
     void set_values(const QJsonObject& record) {
+        currency_->setCurrentIndex(currency_->findData(record.value("InvoiceCurrency").toString()));
         const auto index = terms_->findData(record.value("PaymentTerms").toString());
         terms_->setCurrentIndex(index < 0 ? 0 : index);
         saved_prices_ = record.value("StockPrices").toObject();
@@ -88,7 +98,7 @@ class ClientPreferencesForm : public QWidget {
                 prices[id] = value;
             }
         }
-        return Domain::Clients::preferences({{"PaymentTerms", terms_->currentData().toString()}, {"StockPrices", prices}});
+        return Domain::Clients::preferences({{"InvoiceCurrency", currency_->currentData().toString()}, {"PaymentTerms", terms_->currentData().toString()}, {"StockPrices", prices}});
     }
     void set_stock(const QJsonArray& stocks) {
         QMap<QString, QString> edits;
@@ -133,6 +143,7 @@ class ClientPreferencesForm : public QWidget {
     }
     void set_error(const QString& message) { UiStyle::message(status_, "Could not load stock prices: " + message + " Reopen this form to retry."); }
   private:
+    QComboBox* currency_;
     QComboBox* terms_;
     QTableWidget* prices_;
     QLabel* status_;

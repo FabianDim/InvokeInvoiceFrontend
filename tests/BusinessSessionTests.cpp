@@ -519,6 +519,10 @@ class BusinessSessionTests : public QObject {
         form.findChild<QLineEdit*>("customer_billing_street1")->setText("10 Example Street, Sydney");
         form.findChild<QLineEdit*>("customer_billing_postcode")->setText("2000");
         form.findChild<QLineEdit*>("customer_billing_state")->setText("NSW");
+        auto* currency = form.findChild<QComboBox*>("client_invoice_currency");
+        QVERIFY(currency);
+        QVERIFY(currency->currentData().toString().isEmpty());
+        currency->setCurrentIndex(currency->findData("USD"));
         auto* terms = form.findChild<QComboBox*>("client_payment_terms");
         terms->setCurrentIndex(terms->findData("14"));
         form.findChild<QLineEdit*>("client_stock_price")->setText("9.25");
@@ -530,6 +534,7 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(data.value("ContactName").toString(), "Alex Taylor");
         QCOMPARE(data.value("Address").toString(), "10 Example Street, Sydney, NSW, 2000");
         QCOMPARE(data.value("PaymentTerms").toString(), "14");
+        QCOMPARE(data.value("InvoiceCurrency").toString(), "USD");
         QCOMPARE(data.value("StockPrices").toObject().value(stock).toDouble(), 9.25);
         form.save_failed("Retry");
         form.populate_client_stock(business_items(business));
@@ -547,6 +552,9 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(editor.findChild<QLineEdit*>("customer_first_name")->text(), "Alex Taylor");
         QCOMPARE(editor.findChild<QLineEdit*>("client_stock_price")->text(), "9.25");
         editor.findChild<QLineEdit*>("client_stock_price")->clear();
+        auto* edited_currency = editor.findChild<QComboBox*>("client_invoice_currency");
+        QCOMPARE(edited_currency->currentData().toString(), "USD");
+        edited_currency->setCurrentIndex(edited_currency->findData("AUD"));
         editor.findChild<QComboBox*>("client_payment_terms")->setCurrentIndex(0);
         QSignalSpy edited(&editor, &App::Views::ManagementForm::submit_resource);
         editor.findChild<QPushButton*>("client_edit_save")->click();
@@ -554,6 +562,7 @@ class BusinessSessionTests : public QObject {
         const auto edited_data = qvariant_cast<QJsonDocument>(edited.first().at(1)).object();
         QVERIFY(edited_data.value("StockPrices").toObject().isEmpty());
         QVERIFY(edited_data.value("PaymentTerms").toString().isEmpty());
+        QCOMPARE(edited_data.value("InvoiceCurrency").toString(), "AUD");
     }
 
     void client_terms_and_stock_prices_follow_selection() {
@@ -2319,17 +2328,53 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(qvariant_cast<QJsonDocument>(data.first().at(1)).object().value("Address").toString(), "Australia");
     }
 
+    void final_screen_reviews_customer_currency_and_resets_adjustment() {
+        App::Views::NewInvoiceStock page;
+        page.resize(640, 640);
+        page.show();
+        page.business_selected({{"_id", "example-business"}, {"BaseCurrency", "AUD"}});
+        page.client_selected({{"_id", "example-client"}, {"InvoiceCurrency", "USD"}});
+        page.stock_items = QJsonArray{QJsonObject{{"Name", "Synthetic service"}, {"Price", 10}, {"Quantity", 1}}};
+        auto* amount = page.findChild<QDoubleSpinBox*>("invoice_adjustment_amount");
+        auto* finish = page.findChild<QPushButton*>("invoice_finish");
+        auto* review = page.findChild<QLabel*>("invoice_payable_review");
+        QVERIFY(amount && finish && review);
+        QCOMPARE(amount->prefix(), "USD ");
+        amount->setValue(1.25);
+        QSignalSpy request(&page, &App::Views::NewInvoiceStock::review_requested);
+        QSignalSpy issue(&page, &App::Views::NewInvoiceStock::add_item_list_to_invoice);
+        finish->click();
+        QCOMPARE(request.size(), 1);
+        QCOMPARE(issue.size(), 0);
+        QCOMPARE(request.first().at(1).toJsonObject().value("Cents").toString(), "125");
+        page.set_review({{"ReviewID","test-review"},{"BaseCurrency","AUD"},{"Currency","USD"},
+            {"SubtotalCents","535"},{"GstCents","0"},{"TotalCents","535"},{"AmountDueCents","535"},
+            {"BaseTotalEquivalentCents","810"},{"Rate","0.6604"},{"RateDate","2026-12-04"},{"RateSource","RBA fixture"}});
+        QVERIFY(review->text().contains("Your customer will be invoiced in USD"));
+        QVERIFY(review->text().contains("Amount due: USD 5.35"));
+        QCOMPARE(finish->text(), "Issue invoice");
+        finish->click();
+        QCOMPARE(issue.size(), 1);
+        page.reset_invoice();
+        QCOMPARE(amount->value(), 0.0);
+        QVERIFY(review->text().isEmpty());
+        page.client_selected({{"_id","local"}});
+        QCOMPARE(amount->prefix(), "AUD ");
+    }
+
     void invoice_register_csv_preserves_recorded_values() {
         App::Views::InvoicesPage page;
         QTemporaryDir folder;
         const auto path = folder.filePath("register.csv");
         page.save_register(path, {QJsonObject{{"DateCreated", "2026-06-30"}, {"InvoiceNumber", "INV,001"},
-            {"Paid", false}, {"Subtotal", 10.5}, {"GST", 0}, {"Total", 10.5}},
+            {"Paid", false}, {"Subtotal", 10.5}, {"GST", 0}, {"Total", 10.5}, {"Currency", "USD"}},
+            QJsonObject{{"DateCreated", "2026-06-30"}, {"InvoiceNumber", "A1"}, {"Paid", false}, {"Currency", "AUD"}},
             QJsonObject{{"DateCreated", "2026-07-01"}, {"InvoiceNumber", "INV-002"}, {"Paid", true}}});
         QFile csv(path);
         QVERIFY(csv.open(QIODevice::ReadOnly));
         QCOMPARE(csv.readAll(), QByteArray("Issue date,Invoice number,Payment status,Recorded subtotal,Recorded GST,Recorded total,Currency\r\n"
-            "2026-06-30,\"INV,001\",Unpaid,10.50,0.00,10.50,Unrecorded\r\n"
+            "2026-06-30,\"INV,001\",Unpaid,10.50,0.00,10.50,USD\r\n"
+            "2026-06-30,\"A1\",Unpaid,Unrecorded,Unrecorded,Unrecorded,AUD\r\n"
             "2026-07-01,\"INV-002\",Paid,Unrecorded,Unrecorded,Unrecorded,Unrecorded\r\n"));
     }
 
