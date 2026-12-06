@@ -35,7 +35,8 @@ DefaultInvoiceSettings::DefaultInvoiceSettings(QWidget* parent) : QWidget(parent
     base_currency_ = new QComboBox(content);
     base_currency_->setObjectName("business_base_currency");
     base_currency_->setProperty("role", "input");
-    base_currency_->addItem("Choose the currency of existing catalog prices", "");
+    base_currency_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    base_currency_->addItem("Choose currency", "");
     base_currency_->addItem("AUD – Australian dollar", "AUD");
     base_currency_->addItem("USD – US dollar", "USD");
     auto* currency_label = UiStyle::label("Catalog currency", content);

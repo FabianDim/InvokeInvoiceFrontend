@@ -2319,6 +2319,40 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(qvariant_cast<QJsonDocument>(data.first().at(1)).object().value("Address").toString(), "Australia");
     }
 
+    void final_screen_reviews_customer_currency_and_resets_adjustment() {
+        App::Views::NewInvoiceStock page;
+        page.resize(640, 640);
+        page.show();
+        page.business_selected({{"_id", "example-business"}, {"BaseCurrency", "AUD"}});
+        page.client_selected({{"_id", "example-client"}, {"InvoiceCurrency", "USD"}});
+        page.stock_items = QJsonArray{QJsonObject{{"Name", "Synthetic service"}, {"Price", 10}, {"Quantity", 1}}};
+        auto* amount = page.findChild<QDoubleSpinBox*>("invoice_adjustment_amount");
+        auto* finish = page.findChild<QPushButton*>("invoice_finish");
+        auto* review = page.findChild<QLabel*>("invoice_payable_review");
+        QVERIFY(amount && finish && review);
+        QCOMPARE(amount->prefix(), "USD ");
+        amount->setValue(1.25);
+        QSignalSpy request(&page, &App::Views::NewInvoiceStock::review_requested);
+        QSignalSpy issue(&page, &App::Views::NewInvoiceStock::add_item_list_to_invoice);
+        finish->click();
+        QCOMPARE(request.size(), 1);
+        QCOMPARE(issue.size(), 0);
+        QCOMPARE(request.first().at(1).toJsonObject().value("Cents").toString(), "125");
+        page.set_review({{"ReviewID","test-review"},{"BaseCurrency","AUD"},{"Currency","USD"},
+            {"SubtotalCents","535"},{"GstCents","0"},{"TotalCents","535"},{"AmountDueCents","535"},
+            {"BaseTotalEquivalentCents","810"},{"Rate","0.6604"},{"RateDate","2026-12-04"},{"RateSource","RBA fixture"}});
+        QVERIFY(review->text().contains("Your customer will be invoiced in USD"));
+        QVERIFY(review->text().contains("Amount due: USD 5.35"));
+        QCOMPARE(finish->text(), "Issue invoice");
+        finish->click();
+        QCOMPARE(issue.size(), 1);
+        page.reset_invoice();
+        QCOMPARE(amount->value(), 0.0);
+        QVERIFY(review->text().isEmpty());
+        page.client_selected({{"_id","local"}});
+        QCOMPARE(amount->prefix(), "AUD ");
+    }
+
     void invoice_register_csv_preserves_recorded_values() {
         App::Views::InvoicesPage page;
         QTemporaryDir folder;

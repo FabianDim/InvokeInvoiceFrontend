@@ -228,6 +228,7 @@ void NewInvoiceStock::create_page_layout() {
     adjustment_panel_->hide();
     layout->addWidget(adjustment_panel_);
     review_label_ = UiStyle::label("", content, "sectionTitle");
+    review_label_->setObjectName("invoice_payable_review");
     review_label_->setTextFormat(Qt::PlainText);
     review_label_->setWordWrap(true);
     layout->addWidget(review_label_);
@@ -462,9 +463,9 @@ void NewInvoiceStock::update_item_source() {
 
 void NewInvoiceStock::set_saving_stock(bool saving) {
     saving_stock_ = saving;
-    entry_widget_->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_);
+    entry_widget_->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_ && review_id_.isEmpty());
     for (auto* row : item_rows_)
-        row->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_);
+        row->setEnabled(!saving && !saving_pdf_ && !invoice_finalized_ && review_id_.isEmpty());
     back_button_->setEnabled(!saving && !saving_pdf_);
     create_invoice_pdf->setEnabled(!saving && !saving_pdf_);
 }
@@ -597,11 +598,11 @@ void NewInvoiceStock::set_review(const QJsonObject& result) {
         const auto cents = result.value(key).toString().toLongLong();
         return QString("%1.%2").arg(cents / 100).arg(cents % 100, 2, 10, QChar('0'));
     };
-    const auto payable = currency + " " + amount("TotalCents");
+    const auto payable = currency + " " + amount("AmountDueCents");
     review_label_->setText(base == currency ? "Amount due: " + payable :
         "Your customer will be invoiced in " + currency + "\nAmount due: " + payable);
     auto summary = "Subtotal: " + currency + " " + amount("SubtotalCents") + "   GST: " + currency + " " + amount("GstCents");
-    if (base != currency) summary += "\nCatalog subtotal before adjustment: " + base + " " + amount("BaseSubtotalCents")
+    if (base != currency) summary += "\nInvoice total in business currency: " + base + " " + amount("BaseTotalEquivalentCents")
         + "\n1 " + base + " = " + result.value("Rate").toString() + " " + currency + " · "
         + result.value("RateDate").toString() + " · " + result.value("RateSource").toString();
     totals_label_->setText(summary);
