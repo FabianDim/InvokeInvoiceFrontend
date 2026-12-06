@@ -166,7 +166,7 @@ inline QWidget* page_content(QWidget* page, int maximum_width = 760, bool panel 
     content->setMaximumWidth(maximum_width);
     content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
     row->addStretch();
-    row->addWidget(content, 1);
+    row->addWidget(content, 1, Qt::AlignTop);
     row->addStretch();
     root->addLayout(row);
     root->addStretch(1);

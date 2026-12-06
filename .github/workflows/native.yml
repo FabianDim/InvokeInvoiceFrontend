@@ -1,0 +1,19 @@
+name: Native desktop packages
+on:
+  pull_request:
+    branches: [Development]
+permissions:
+  contents: read
+jobs:
+  linux:
+    uses: ./.github/workflows/native-platform.yml
+    with:
+      system: linux
+      runner: ubuntu-24.04
+      version: '0.0.0'
+  macos:
+    uses: ./.github/workflows/native-platform.yml
+    with:
+      system: macos-internal
+      runner: macos-15
+      version: '0.0.0'

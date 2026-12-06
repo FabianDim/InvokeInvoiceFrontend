@@ -1,0 +1,25 @@
+name: Desktop OS issue labels
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/os-labels.yml']
+permissions:
+  issues: write
+jobs:
+  labels:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          ensure_label() {
+            if ! gh label list --limit 1000 --json name --jq '.[].name' | grep -Fxiq "$1"; then
+              gh label create "$1" --color "$2" --description "$3"
+            fi
+          }
+          ensure_label 'os: windows' 1D76DB 'Affects the Windows desktop app'
+          ensure_label 'os: macos' 5319E7 'Affects the macOS desktop app'
+          ensure_label 'os: linux' 0E8A16 'Affects the Linux desktop app'
