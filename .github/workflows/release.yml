@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: windows-2022
     timeout-minutes: 360
     env:
@@ -27,6 +29,7 @@ jobs:
         with:
           arch: x64
       - name: Select release version
+        id: version
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
@@ -37,6 +40,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             $version = $output -replace '^version=', ''
           }
+          "version=$version" >> $env:GITHUB_OUTPUT
           "APP_VERSION=$version" >> $env:GITHUB_ENV
           "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
       - name: Require update signing configuration
@@ -100,3 +104,31 @@ jobs:
             gh release edit $env:RELEASE_TAG --draft=false --latest
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+  native:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+  publish-linux:
+    needs: [release, native]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: package
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx update-windows-x64.sig
+          (cd package && sha256sum -c *.sha256)
+          gh release upload "$tag" package/*.deb package/*.sha256 package/*LICENSE.txt
