@@ -9,13 +9,14 @@ mkdir -p stage out
 cp -R build/InvokeInvoiceSystem.app stage/
 app=stage/InvokeInvoiceSystem.app
 "$(brew --prefix qtbase)/bin/macdeployqt" "$app" -libpath="$(brew --prefix qtsvg)/lib" -always-overwrite -codesign=-
+python3 .github/scripts/mac-relocate.py "$app"
 mkdir -p "$app/Contents/Resources/licenses"
 cp LICENSE "$app/Contents/Resources/licenses/IBMS.txt"
-for formula in qtbase openssl@3 qtkeychain fmt; do
+for formula in $( { printf "%s\n" qtbase qtsvg openssl@3 qtkeychain fmt; brew deps --union qtbase qtsvg openssl@3 qtkeychain fmt; } | sort -u); do
   cp -R "$(brew --prefix "$formula")/.brew" "$app/Contents/Resources/licenses/$formula-formula"
   find -L "$(brew --prefix "$formula")" -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' \) -exec cp {} "$app/Contents/Resources/licenses/$formula-formula/" \;
 done
-codesign --force --sign - "$app"
+codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 hdiutil create -quiet -srcfolder stage -format UDZO "out/IBMS-$VERSION-macos-arm64-internal.dmg"
 (cd out && shasum -a 256 *.dmg > "IBMS-$VERSION-macos.sha256")
