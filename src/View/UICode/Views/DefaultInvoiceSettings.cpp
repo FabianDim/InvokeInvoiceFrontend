@@ -32,6 +32,18 @@ DefaultInvoiceSettings::DefaultInvoiceSettings(QWidget* parent) : QWidget(parent
     invoice_prefix_->setMaxLength(40);
     invoice_prefix_->setPlaceholderText("e.g. INV-");
     invoice_prefix_->setProperty("role", "input");
+    base_currency_ = new QComboBox(content);
+    base_currency_->setObjectName("business_base_currency");
+    base_currency_->setProperty("role", "input");
+    base_currency_->addItem("Choose the currency of existing catalog prices", "");
+    base_currency_->addItem("AUD – Australian dollar", "AUD");
+    base_currency_->addItem("USD – US dollar", "USD");
+    auto* currency_label = UiStyle::label("Catalog currency", content);
+    currency_label->setBuddy(base_currency_);
+    form->addRow(currency_label, base_currency_);
+    auto* currency_hint = UiStyle::label("Choose once for this business. This identifies the unit of existing prices and does not change their values.", content, "body");
+    currency_hint->setWordWrap(true);
+    form->addRow(currency_hint);
     auto* prefix_label = UiStyle::label("Invoice prefix", content);
     prefix_label->setBuddy(invoice_prefix_);
     form->addRow(prefix_label, invoice_prefix_);
@@ -141,7 +153,9 @@ DefaultInvoiceSettings::DefaultInvoiceSettings(QWidget* parent) : QWidget(parent
         preferences_->setEnabled(false);
         file_out_path_->setEnabled(false);
         UiStyle::message(status_, "Saving business invoice settings...");
+        base_currency_->setEnabled(false);
         auto settings = preferences_->values();
+        if (!base_currency_->currentData().toString().isEmpty()) settings["BaseCurrency"] = base_currency_->currentData().toString();
         settings["BusinessID"] = business_id_;
         settings["InvoicePrefix"] = invoice_prefix_->text();
         settings["InvoiceTerms"] = invoice_terms_->toPlainText();
@@ -160,6 +174,8 @@ QString DefaultInvoiceSettings::file_out_path() const {
 
 void DefaultInvoiceSettings::reset_form() {
     saved_business_ = {};
+    base_currency_->setCurrentIndex(0);
+    base_currency_->setEnabled(false);
     business_id_.clear();
     business_name_.clear();
     filename_template_->setEnabled(true);
@@ -184,6 +200,9 @@ void DefaultInvoiceSettings::set_business(const QJsonObject& business, bool offl
     const bool changed = id != business_id_ || offline != offline_;
     business_id_ = id;
     offline_ = offline;
+    const auto currency = business.value("BaseCurrency").toString();
+    base_currency_->setCurrentIndex(base_currency_->findData(currency));
+    base_currency_->setEnabled(!id.isEmpty() && currency.isEmpty() && !offline);
     business_name_ = business.value("BusinessName").toString();
     filename_template_->set_pattern(business.value("InvoiceFilenameTemplate").toString(Domain::Invoices::default_filename_template()));
     invoice_prefix_->setText(business.value("InvoicePrefix").toString("INV-"));
@@ -207,6 +226,9 @@ void DefaultInvoiceSettings::save_succeeded() {
     const auto preferences = preferences_->values();
     for (auto it = preferences.begin(); it != preferences.end(); ++it)
         saved_business_[it.key()] = it.value();
+    if (!base_currency_->currentData().toString().isEmpty())
+        saved_business_["BaseCurrency"] = base_currency_->currentData().toString();
+    base_currency_->setEnabled(saved_business_.value("BaseCurrency").toString().isEmpty() && !offline_);
     saved_business_["InvoicePrefix"] = invoice_prefix_->text();
     saved_business_["InvoiceTerms"] = invoice_terms_->toPlainText();
     saved_business_["InvoiceFilenameTemplate"] = filename_template_->pattern();
@@ -230,6 +252,7 @@ void DefaultInvoiceSettings::save_succeeded() {
     UiStyle::message(status_, "Business invoice settings saved.");
 }
 void DefaultInvoiceSettings::save_failed(const QString& message) {
+    base_currency_->setEnabled(saved_business_.value("BaseCurrency").toString().isEmpty() && !offline_);
     for (auto* button : findChildren<QPushButton*>()) button->setEnabled(true);
     save_->setEnabled(!business_id_.isEmpty());
     invoice_prefix_->setEnabled(true);

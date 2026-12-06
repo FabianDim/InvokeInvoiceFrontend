@@ -16,6 +16,12 @@ inline QJsonObject preferences(const QJsonObject& data) {
             throw std::invalid_argument("Enter a contact name of at most 200 characters.");
         result["ContactName"] = data.value("ContactName").toString().trimmed();
     }
+    if (data.contains("InvoiceCurrency")) {
+        const auto code = data.value("InvoiceCurrency");
+        if (!code.isString() || (code != "" && code != "AUD" && code != "USD"))
+            throw std::invalid_argument("Choose business default, AUD or USD.");
+        result["InvoiceCurrency"] = code;
+    }
     if (data.contains("PaymentTerms")) {
         const auto value = data.value("PaymentTerms");
         if (!value.isString() || (value != "" && value != "COD" && value != "14" && value != "30"))

@@ -39,6 +39,7 @@ class DefaultInvoiceSettings : public QWidget {
     bool offline_ = false;
     QLabel* status_;
     QPushButton* save_;
+    QComboBox* base_currency_;
     QLineEdit* invoice_prefix_;
     QLineEdit* file_out_path_;
     QPlainTextEdit* invoice_terms_;
