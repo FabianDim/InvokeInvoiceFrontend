@@ -44,6 +44,7 @@ AppController::AppController(App::Views::MainWindow* main,
     };
     connect(api_, &Infrastructure::Http::ApiClient::demo_started, this, [this, demo_start_complete] {
         demo_start_complete();
+        main_->login_page()->set_status({});
         main_->set_offline(true);
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
         page_navigation(Page::BusinessSettings);
@@ -80,6 +81,7 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(main_->signup_page(), &App::Views::SignupPage::verification_requested, api_, &Infrastructure::Http::ApiClient::verify_email);
     connect(main_->signup_page(), &App::Views::SignupPage::resend_requested, api_, &Infrastructure::Http::ApiClient::resend_verification);
     connect(api_, &Infrastructure::Http::ApiClient::verification_required, this, [this](const QString& email) {
+        main_->login_page()->set_status({});
         main_->signup_page()->show_verification(email);
         page_navigation(Page::Signup);
     });
@@ -99,6 +101,7 @@ AppController::AppController(App::Views::MainWindow* main,
                      main_->signup_page(),
                      [this](const QString& message) { main_->signup_page()->set_status(message); });
     QObject::connect(api_, &Infrastructure::Http::ApiClient::login_succeeded, this, [this]() {
+        main_->login_page()->set_status({});
         main_->clear_navigation();
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
         api_->get_business_list();
@@ -122,7 +125,7 @@ AppController::AppController(App::Views::MainWindow* main,
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::login_failed,
                      main_->login_page(),
-                     [this](const QString& message) { main_->login_page()->set_status(message); });
+                     &App::Views::LoginPage::show_login_failure);
     QObject::connect(api_,
                      &Infrastructure::Http::ApiClient::business_list_received,
                      main_->dashboard_page(),

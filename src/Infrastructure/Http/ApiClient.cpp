@@ -1107,7 +1107,10 @@ void Infrastructure::Http::ApiClient::do_login(const QString& email, const QStri
                               ? "Invalid email or password"
                               : reply->errorString();
             }
-            emit login_failed(message);
+            const bool credentials_rejected =
+                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401 &&
+                response.value("error").toString() == QStringLiteral("Invalid email or password");
+            emit login_failed(message, credentials_rejected);
         }
     });
 }
