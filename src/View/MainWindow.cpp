@@ -6,6 +6,8 @@
 #include <QMenuBar>
 #include <QApplication>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QScopedValueRollback>
 #include <QComboBox>
 #include <QStackedWidget>
@@ -22,6 +24,31 @@
 #include "View/BrandLogo.h"
 #include "Infrastructure/Enums/RouteEnums.h"
 
+namespace {
+class NavigationButton final : public QToolButton {
+public:
+    NavigationButton(int direction, QWidget* parent) : QToolButton(parent), direction_(direction) {}
+
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        QToolButton::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.scale(direction_, 1);
+        painter.setPen(QPen(palette().buttonText().color(), 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPainterPath chevron;
+        chevron.moveTo(-2.5, -5);
+        chevron.lineTo(2.5, 0);
+        chevron.lineTo(-2.5, 5);
+        painter.drawPath(chevron);
+    }
+
+private:
+    const int direction_;
+};
+}
+
 App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& acctMgr, QWidget* parent)
     : QMainWindow(parent), newAct(nullptr), openAct(nullptr), saveAct(nullptr), loginAct(nullptr),
       logoutAct(nullptr), acctMgr(acctMgr), pagesStack(new QStackedWidget(this)) {
@@ -37,20 +64,22 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     auto* brand_layout = new QHBoxLayout(brand_bar);
     brand_layout->setContentsMargins(28, 12, 28, 12);
     brand_layout->setSpacing(12);
-    auto navigation_button = [&](const QString& name, const QString& label, Qt::ArrowType arrow, int direction) {
-        auto* button = new QToolButton(brand_bar);
+    auto* navigation = new QHBoxLayout;
+    navigation->setSpacing(0);
+    brand_layout->addLayout(navigation);
+    auto navigation_button = [&](const QString& name, const QString& label, int direction) {
+        auto* button = new NavigationButton(direction, brand_bar);
         button->setObjectName(name);
         button->setAccessibleName(label);
         button->setToolTip(label);
-        button->setArrowType(arrow);
-        button->setMinimumSize(32, 32);
+        button->setFixedSize(38, 34);
         button->setFocusPolicy(Qt::StrongFocus);
         connect(button, &QToolButton::clicked, this, [this, direction] { move_history(direction); });
-        brand_layout->addWidget(button);
+        navigation->addWidget(button);
         return button;
     };
-    back_ = navigation_button("navigation_back", tr("Back"), Qt::LeftArrow, -1);
-    forward_ = navigation_button("navigation_forward", tr("Forward"), Qt::RightArrow, 1);
+    back_ = navigation_button("navigation_back", tr("Back"), -1);
+    forward_ = navigation_button("navigation_forward", tr("Forward"), 1);
     brand_layout->addWidget(brand_logo(brand_bar));
     brand_layout->addStretch();
     brand_layout->addWidget(UiStyle::label("INVOICE WORKSPACE", brand_bar, "brandCaption"));
