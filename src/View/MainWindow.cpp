@@ -65,14 +65,14 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     brand_layout->setContentsMargins(28, 12, 28, 12);
     brand_layout->setSpacing(12);
     auto* navigation = new QHBoxLayout;
-    navigation->setSpacing(0);
+    navigation->setSpacing(6);
     brand_layout->addLayout(navigation);
     auto navigation_button = [&](const QString& name, const QString& label, int direction) {
         auto* button = new NavigationButton(direction, brand_bar);
         button->setObjectName(name);
         button->setAccessibleName(label);
         button->setToolTip(label);
-        button->setFixedSize(38, 34);
+        button->setFixedSize(36, 36);
         button->setFocusPolicy(Qt::StrongFocus);
         connect(button, &QToolButton::clicked, this, [this, direction] { move_history(direction); });
         navigation->addWidget(button);
