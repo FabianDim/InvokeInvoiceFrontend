@@ -14,6 +14,8 @@ class SignupPage : public QWidget {
   public:
     explicit SignupPage(QWidget* parent = nullptr);
 
+    bool verification_visible() const { return !verification_form_->isHidden(); }
+    void restore_section(bool verification);
   public slots:
     void set_status(const QString& message);
     void show_verification(const QString& email);
@@ -21,6 +23,7 @@ class SignupPage : public QWidget {
     void reset_form();
 
   signals:
+    void section_changed();
     void signup_requested(const QJsonDocument& details);
     void verification_requested(const QString& email, const QString& code);
     void resend_requested(const QString& email);

@@ -27,6 +27,7 @@ class InvoiceDetailsInput : public QWidget {
     void populate_clients(const QJsonDocument& items);
     void set_client_error(const QString& message);
   signals:
+    void draft_edited();
     void invoice_navigation(Page page);
     void set_invoice_details(const QJsonDocument& doc);
     void clients_requested(bool refresh);

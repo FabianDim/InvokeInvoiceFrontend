@@ -209,6 +209,7 @@ void SignupPage::show_verification(const QString& email) {
     verification_email_->setText(email); code_input_->clear();
     password_input_->clear(); confirm_password_input_->clear();
     set_status("");
+    emit section_changed();
     if (email.isEmpty()) verification_email_->setFocus();
     else resend_button_->setFocus();
 }
@@ -236,5 +237,11 @@ void SignupPage::reset_form() {
     signup_form_->show(); signup_actions_->show(); verification_form_->hide();
     password_input_->clear(); confirm_password_input_->clear(); code_input_->clear();
     set_status("");
+    emit section_changed();
+}
+void SignupPage::restore_section(bool verification) {
+    if (verification == verification_visible()) return;
+    if (verification) show_verification(verification_email_->text());
+    else reset_form();
 }
 } // namespace App::Views

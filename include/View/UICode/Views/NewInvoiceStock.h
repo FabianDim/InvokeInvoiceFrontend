@@ -81,6 +81,7 @@ class NewInvoiceStock : public QWidget {
 
   public:
   signals:
+    void invoice_reset();
     void find_stock();
     void add_item_to_invoice(const QJsonObject& doc);
 
