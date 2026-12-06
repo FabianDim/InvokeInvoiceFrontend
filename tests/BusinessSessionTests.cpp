@@ -227,6 +227,23 @@ class BusinessSessionTests : public QObject {
         QVERIFY(!back->isEnabled() && !forward->isEnabled());
         controller.page_navigation(Page::NewClient);
         QVERIFY(back->isEnabled());
+        auto* customer_tabs = window.client_page()->findChild<QTabWidget*>("customer_tabs");
+        auto* notes = window.client_page()->findChild<QPlainTextEdit*>("customer_notes");
+        QVERIFY(customer_tabs && notes);
+        customer_tabs->setCurrentIndex(customer_tabs->count() - 1);
+        notes->setPlainText("Synthetic unsaved draft");
+        {
+            QDialog modal(&window);
+            modal.setModal(true);
+            modal.show();
+            QTest::mouseClick(&modal, Qt::BackButton);
+            QCOMPARE(customer_tabs->currentIndex(), customer_tabs->count() - 1);
+        }
+        QTest::mouseClick(notes->viewport(), Qt::BackButton);
+        QCOMPARE(customer_tabs->currentIndex(), 0);
+        forward->click();
+        QCOMPARE(customer_tabs->currentIndex(), customer_tabs->count() - 1);
+        QCOMPARE(notes->toPlainText(), "Synthetic unsaved draft");
         account.logOut();
         back->click();
         QVERIFY(window.login_page()->isVisible());
