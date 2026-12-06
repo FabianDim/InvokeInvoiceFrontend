@@ -48,6 +48,7 @@ class ApiClient : public QObject {
     void business_selected(const QJsonObject& biz);
     void invoice_details(const QJsonDocument& invoice);
     void reset_invoice();
+    void preview_invoice(const QJsonArray& items, const QJsonObject& adjustment);
     void stock_list(const QJsonDocument& stock);
     void finish_stock_list(const QJsonDocument& stock, const QString& shortage_policy);
     void save_resource(const QString& resource, const QJsonDocument& data);
@@ -83,6 +84,7 @@ class ApiClient : public QObject {
     void invoice_started();
     void invoice_failed(const QString& message);
     void pdf_generated(const QString& path);
+    void invoice_reviewed(const QJsonObject& result);
     void pdf_failed(const QString& message);
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
@@ -134,6 +136,7 @@ class ApiClient : public QObject {
     QJsonObject current_business_;
     QString invoice_directory_;
     QString invoice_filename_;
+    QString invoice_review_id_;
     quint64 invoice_generation_ = 0;
     void invalidate_business_items();
     QJsonDocument business_items_cache_;

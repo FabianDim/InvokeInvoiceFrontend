@@ -62,6 +62,15 @@ class NewInvoiceStock : public QWidget {
     QLineEdit* product_id_;
     QLabel* status_label_;
     QLabel* totals_label_;
+    QWidget* adjustment_panel_;
+    QComboBox* adjustment_kind_;
+    QDoubleSpinBox* adjustment_amount_;
+    QLineEdit* adjustment_reason_;
+    QLabel* review_label_;
+    QPushButton* revise_;
+    QString base_currency_, target_currency_, review_id_;
+    bool review_pending_ = false;
+    void clear_review();
     bool gst_registered_ = false;
     void update_totals();
     QPushButton* back_button_;
@@ -82,6 +91,7 @@ class NewInvoiceStock : public QWidget {
   public:
   signals:
     void invoice_reset();
+    void review_requested(const QJsonArray& items, const QJsonObject& adjustment);
     void find_stock();
     void add_item_to_invoice(const QJsonObject& doc);
 
@@ -91,6 +101,7 @@ class NewInvoiceStock : public QWidget {
     void save_invoice_stock(const QJsonDocument& item, quint64 request_id);
 
   public slots:
+    void set_review(const QJsonObject& result);
     void populate_stock_list(const QJsonDocument& list);
     void reset_invoice();
     void set_offline(bool offline);
