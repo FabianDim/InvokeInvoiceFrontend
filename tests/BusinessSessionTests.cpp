@@ -519,6 +519,10 @@ class BusinessSessionTests : public QObject {
         form.findChild<QLineEdit*>("customer_billing_street1")->setText("10 Example Street, Sydney");
         form.findChild<QLineEdit*>("customer_billing_postcode")->setText("2000");
         form.findChild<QLineEdit*>("customer_billing_state")->setText("NSW");
+        auto* currency = form.findChild<QComboBox*>("client_invoice_currency");
+        QVERIFY(currency);
+        QVERIFY(currency->currentData().toString().isEmpty());
+        currency->setCurrentIndex(currency->findData("USD"));
         auto* terms = form.findChild<QComboBox*>("client_payment_terms");
         terms->setCurrentIndex(terms->findData("14"));
         form.findChild<QLineEdit*>("client_stock_price")->setText("9.25");
@@ -530,6 +534,7 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(data.value("ContactName").toString(), "Alex Taylor");
         QCOMPARE(data.value("Address").toString(), "10 Example Street, Sydney, NSW, 2000");
         QCOMPARE(data.value("PaymentTerms").toString(), "14");
+        QCOMPARE(data.value("InvoiceCurrency").toString(), "USD");
         QCOMPARE(data.value("StockPrices").toObject().value(stock).toDouble(), 9.25);
         form.save_failed("Retry");
         form.populate_client_stock(business_items(business));
@@ -547,6 +552,9 @@ class BusinessSessionTests : public QObject {
         QCOMPARE(editor.findChild<QLineEdit*>("customer_first_name")->text(), "Alex Taylor");
         QCOMPARE(editor.findChild<QLineEdit*>("client_stock_price")->text(), "9.25");
         editor.findChild<QLineEdit*>("client_stock_price")->clear();
+        auto* edited_currency = editor.findChild<QComboBox*>("client_invoice_currency");
+        QCOMPARE(edited_currency->currentData().toString(), "USD");
+        edited_currency->setCurrentIndex(edited_currency->findData("AUD"));
         editor.findChild<QComboBox*>("client_payment_terms")->setCurrentIndex(0);
         QSignalSpy edited(&editor, &App::Views::ManagementForm::submit_resource);
         editor.findChild<QPushButton*>("client_edit_save")->click();
@@ -554,6 +562,7 @@ class BusinessSessionTests : public QObject {
         const auto edited_data = qvariant_cast<QJsonDocument>(edited.first().at(1)).object();
         QVERIFY(edited_data.value("StockPrices").toObject().isEmpty());
         QVERIFY(edited_data.value("PaymentTerms").toString().isEmpty());
+        QCOMPARE(edited_data.value("InvoiceCurrency").toString(), "AUD");
     }
 
     void client_terms_and_stock_prices_follow_selection() {
