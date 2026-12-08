@@ -28,6 +28,35 @@ if (Test-Path -LiteralPath $packagePath) {
 New-Item -ItemType Directory $packagePath | Out-Null
 Copy-Item -LiteralPath (Join-Path $buildPath 'InvokeInvoiceSystem.exe') -Destination $packagePath
 $executable = Join-Path $packagePath 'InvokeInvoiceSystem.exe'
+
+# Verify the icon that Windows extracts from the packaged executable, rather than a sidecar.
+Add-Type -AssemblyName System.Drawing
+$embeddedIcon = [System.Drawing.Icon]::ExtractAssociatedIcon($executable)
+if ($null -eq $embeddedIcon) { throw 'Packaged frontend has no Windows icon.' }
+$expectedIcon = $null
+$actualBitmap = $null
+$expectedBitmap = $null
+try {
+    $iconPath = Join-Path $PSScriptRoot '../../forms/resources/icons/invoice_icon.ico'
+    $expectedIcon = [System.Drawing.Icon]::new($iconPath, $embeddedIcon.Width, $embeddedIcon.Height)
+    $actualBitmap = $embeddedIcon.ToBitmap()
+    $expectedBitmap = $expectedIcon.ToBitmap()
+    if ($actualBitmap.Size -ne $expectedBitmap.Size) { throw 'Packaged frontend icon has the wrong size.' }
+    for ($y = 0; $y -lt $actualBitmap.Height; $y++) {
+        for ($x = 0; $x -lt $actualBitmap.Width; $x++) {
+            $actual = $actualBitmap.GetPixel($x, $y)
+            $expected = $expectedBitmap.GetPixel($x, $y)
+            if (($actual.A -ne 0 -or $expected.A -ne 0) -and $actual.ToArgb() -ne $expected.ToArgb()) {
+                throw 'Packaged frontend icon does not match the Invoke artwork.'
+            }
+        }
+    }
+} finally {
+    if ($null -ne $expectedBitmap) { $expectedBitmap.Dispose() }
+    if ($null -ne $actualBitmap) { $actualBitmap.Dispose() }
+    if ($null -ne $expectedIcon) { $expectedIcon.Dispose() }
+    $embeddedIcon.Dispose()
+}
 if ($Static) {
     # A developer machine can hide accidental shared linkage through its installed
     # runtimes. Reject non-Windows imports before testing the EXE in isolation.
