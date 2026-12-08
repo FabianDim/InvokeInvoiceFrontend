@@ -10,6 +10,12 @@
 #include <QTcpServer>
 #include <QTimer>
 #include <QtTest>
+#include <QCryptographicHash>
+#include <QEventLoop>
+#include <QScopeGuard>
+#include <QSettings>
+#include <QUuid>
+#include <qt6keychain/keychain.h>
 #include "View/UICode/Views/SignupPage.h"
 
 using Application::Accounts::FrontendAccountSession;
@@ -22,6 +28,9 @@ struct SessionServer {
     QTcpServer* tcp = new QTcpServer(&http);
     QByteArray login_body;
     QByteArray pending_login_body;
+    QByteArray resume_body = "{}";
+    StatusCode resume_status = StatusCode::Ok;
+    QList<QByteArray> resume_authorizations;
     int login_count = 0;
     QList<QByteArray> logout_authorizations;
     StatusCode login_status = StatusCode::Ok;
@@ -87,6 +96,12 @@ struct SessionServer {
                            pending_login = std::make_unique<QHttpServerResponder>(std::move(responder));
                        } else
                            responder.write(body, "application/json", login_status);
+                   });
+        http.route("/auth/resume", QHttpServerRequest::Method::Post,
+                   [this](const QHttpServerRequest& request, QHttpServerResponder& responder) {
+                       requests.append("resume");
+                       resume_authorizations.append(request.value("Authorization"));
+                       responder.write(resume_body, "application/json", resume_status);
                    });
         http.route("/auth/logout", QHttpServerRequest::Method::Post,
                    [this](const QHttpServerRequest& request, QHttpServerResponder& responder) {
@@ -566,6 +581,99 @@ class FrontendSessionTests : public QObject {
         QFile file(output.filePath("demo.pdf")); QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(file.size() > 500); QCOMPARE(file.read(5), QByteArray("%PDF-"));
         QCOMPARE(demo_quantity(api), 3);
+    }
+
+    void remembered_sign_in_round_trips_via_windows_credential_manager() {
+#if defined(Q_OS_WIN)
+        const auto previousOrganization = QCoreApplication::organizationName();
+        const auto previousApplication = QCoreApplication::applicationName();
+        QCoreApplication::setOrganizationName("InvokeAuthTests");
+        QCoreApplication::setApplicationName("RememberSession-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        auto resetSettings = qScopeGuard([=] {
+            QSettings s; s.clear(); s.sync();
+            QCoreApplication::setApplicationName(previousApplication);
+            QCoreApplication::setOrganizationName(previousOrganization);
+        });
+        SessionServer server;
+        QVERIFY(server.start());
+        const auto key = QString::fromLatin1(QCryptographicHash::hash(server.url().toEncoded(), QCryptographicHash::Sha256).toHex());
+        const auto markerKey = "remember/" + key;
+        const QString remembered = "rm1_" + QUuid::createUuid().toString(QUuid::Id128) + QUuid::createUuid().toString(QUuid::Id128);
+        const auto until = QDateTime::currentDateTimeUtc().addMonths(1).toString(Qt::ISODateWithMs);
+        const QJsonObject user{{"_id", "65d000000000000000000003"}, {"email", "test@example.invalid"}};
+        server.login_body = QJsonDocument(QJsonObject{{"ok", true}, {"user", user},
+            {"token", "session-login"}, {"rememberToken", remembered}, {"rememberUntil", until}}).toJson();
+        server.resume_body = QJsonDocument(QJsonObject{{"ok", true}, {"user", user},
+            {"token", "session-resumed"}, {"rememberUntil", until}}).toJson();
+        QString marker;
+        auto cleanKeychain = qScopeGuard([&] {
+            if (marker.isEmpty()) marker = QSettings().value(markerKey).toString();
+            if (marker.isEmpty()) return;
+            QKeychain::DeletePasswordJob cleanup("keychain.invoke.remember-me.v1");
+            cleanup.setAutoDelete(false);
+            cleanup.setInsecureFallback(false);
+            cleanup.setKey(key + marker);
+            QEventLoop loop;
+            connect(&cleanup, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+            QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+            cleanup.start();
+            loop.exec();
+        });
+        {
+            FrontendAccountSession account;
+            ApiClient api(server.url(), &account);
+            QSignalSpy signedIn(&api, &ApiClient::login_succeeded);
+            QSignalSpy notice(&api, &ApiClient::remember_me_notice);
+            api.do_login("test@example.invalid", "Synthetic1!", true);
+            QTRY_COMPARE(signedIn.count(), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(notice.count() || !QSettings().value(markerKey).toString().isEmpty(), 10000);
+            QVERIFY2(notice.isEmpty(), "Windows credential storage failed");
+            marker = QSettings().value(markerKey).toString();
+            QVERIFY(!marker.isEmpty() && marker != remembered);
+            for (const auto& setting : QSettings().allKeys()) {
+                const auto value = QSettings().value(setting).toString();
+                QVERIFY(!value.contains(remembered) && !value.contains("Synthetic1!") && !value.contains("session-login"));
+            }
+        }
+        // A temporary API failure must not erase the saved sign-in.
+        {
+            server.resume_status = StatusCode::ServiceUnavailable;
+            FrontendAccountSession account;
+            ApiClient api(server.url(), &account);
+            QSignalSpy notice(&api, &ApiClient::remember_me_notice);
+            api.restore_remembered_session();
+            QTRY_COMPARE(notice.count(), 1);
+            QCOMPARE(QSettings().value(markerKey).toString(), marker);
+            QVERIFY(!account.is_logged_in());
+        }
+        {
+            server.resume_status = StatusCode::Ok;
+            FrontendAccountSession account;
+            ApiClient api(server.url(), &account);
+            QSignalSpy signedIn(&api, &ApiClient::login_succeeded);
+            api.restore_remembered_session();
+            QTRY_COMPARE(signedIn.count(), 1);
+            QCOMPARE(server.login_count, 1);
+            QCOMPARE(server.resume_authorizations,
+                (QList<QByteArray>{QByteArray("Bearer ") + remembered.toLatin1(), QByteArray("Bearer ") + remembered.toLatin1()}));
+            api.get_business_list();
+            QTRY_COMPARE(server.business_authorizations, (QList<QByteArray>{"Bearer session-resumed"}));
+            api.clear_session();
+            QVERIFY(!QSettings().contains(markerKey));
+            QTRY_COMPARE(server.logout_authorizations.count(), 2);
+            QVERIFY(server.logout_authorizations.contains("Bearer " + remembered.toLatin1()));
+        }
+        {
+            FrontendAccountSession account;
+            ApiClient api(server.url(), &account);
+            api.restore_remembered_session();
+            QTest::qWait(50);
+            QCOMPARE(server.resume_authorizations.count(), 2);
+            QVERIFY(!account.is_logged_in());
+        }
+#else
+        QSKIP("Native credential round-trip runs on the Windows CI runner.");
+#endif
     }
 
     void remember_opt_in_still_signs_in_with_an_older_backend() {
