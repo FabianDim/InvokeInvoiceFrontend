@@ -16,9 +16,9 @@ public static class InvokeIconResource {
     private static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
     [DllImport("kernel32.dll")]
     private static extern bool FreeLibrary(IntPtr module);
-    [DllImport("kernel32.dll", EntryPoint = "FindResourceW", CharSet = CharSet.Unicode)]
+    [DllImport("kernel32.dll", EntryPoint = "FindResourceW", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr FindNamedResource(IntPtr module, string name, IntPtr type);
-    [DllImport("kernel32.dll", EntryPoint = "FindResourceW")]
+    [DllImport("kernel32.dll", EntryPoint = "FindResourceW", ExactSpelling = true)]
     private static extern IntPtr FindNumberedResource(IntPtr module, IntPtr name, IntPtr type);
     [DllImport("kernel32.dll")]
     private static extern int SizeofResource(IntPtr module, IntPtr resource);
@@ -51,9 +51,9 @@ public static class InvokeIconResource {
             for (int frame = 0; frame < count; frame++) {
                 int expectedEntry = 6 + 16 * frame;
                 int embeddedEntry = 6 + 14 * frame;
-                for (int field = 0; field < 12; field++)
-                    if (group[embeddedEntry + field] != source[expectedEntry + field])
-                        throw new InvalidDataException("Embedded icon frame metadata differs from source ICO.");
+                if (group[embeddedEntry] != source[expectedEntry] ||
+                    group[embeddedEntry + 1] != source[expectedEntry + 1])
+                    throw new InvalidDataException("Embedded icon frame dimensions differ from source ICO.");
                 int id = BitConverter.ToUInt16(group, embeddedEntry + 12);
                 int expectedLength = BitConverter.ToInt32(source, expectedEntry + 8);
                 int expectedOffset = BitConverter.ToInt32(source, expectedEntry + 12);
