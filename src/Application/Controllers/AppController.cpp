@@ -4,6 +4,7 @@
 #include "View/UICode/Views/LandingPage.h"
 #include "Infrastructure/Enums/RouteEnums.h"
 #include <QMessageBox>
+#include <QStatusBar>
 
 using namespace Application::Controllers;
 /*define connections from the front end to the back end and the page navigations.*/
@@ -107,6 +108,9 @@ AppController::AppController(App::Views::MainWindow* main,
         api_->get_business_list();
         page_navigation(Page::Dashboard);
     });
+    connect(api_, &Infrastructure::Http::ApiClient::remember_me_notice, main_, [this](const QString& message) {
+        main_->statusBar()->showMessage(message, 18000);
+    });
     const auto clear_session_views = [this]() {
         main_->dashboard_page()->populate_business_list(QJsonDocument(QJsonObject{}));
         main_->items_page()->business_selected({});
@@ -118,6 +122,11 @@ AppController::AppController(App::Views::MainWindow* main,
             form->set_offline(false);
         main_->clear_navigation();
     };
+    connect(api_, &Infrastructure::Http::ApiClient::remembered_session_expired, this, [this, clear_session_views] {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status("Your remembered sign-in has expired. Sign in again.");
+    });
     QObject::connect(main_, &App::Views::MainWindow::logged_out, this, [this, clear_session_views]() {
         api_->clear_session();
         clear_session_views();

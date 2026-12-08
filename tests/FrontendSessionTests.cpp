@@ -568,6 +568,20 @@ class FrontendSessionTests : public QObject {
         QCOMPARE(demo_quantity(api), 3);
     }
 
+    void remember_opt_in_still_signs_in_with_an_older_backend() {
+        SessionServer server;
+        QVERIFY(server.start());
+        FrontendAccountSession account;
+        ApiClient api(server.url(), &account);
+        QSignalSpy signed_in(&api, &ApiClient::login_succeeded);
+        QSignalSpy notice(&api, &ApiClient::remember_me_notice);
+        api.do_login("test@example.invalid", "Synthetic1!", true);
+        QTRY_COMPARE(signed_in.count(), 1);
+        QCOMPARE(notice.count(), 1);
+        QVERIFY(account.getAccount()->getPassword().empty());
+        QCOMPARE(server.requests, QStringList{"login"});
+    }
+
     void successful_http_login_updates_frontend_without_storing_password() {
         SessionServer server;
         QVERIFY(server.start());
