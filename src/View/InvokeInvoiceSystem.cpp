@@ -100,6 +100,7 @@ int main(int argc, char* argv[]) {
         window.statusBar()->addPermanentWidget(new QLabel("Development build - release updates disabled", &window));
     }
     window.show();
+    QTimer::singleShot(0, api, &Infrastructure::Http::ApiClient::restore_remembered_session);
 #ifdef Q_OS_WIN
     if (!development) new Infrastructure::Updates::UpdateController(&window);
 #endif

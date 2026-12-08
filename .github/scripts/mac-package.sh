@@ -8,6 +8,8 @@ ctest --test-dir build --output-on-failure -R 'BusinessSession|FrontendSession|L
 mkdir -p stage out
 cp -R build/InvokeInvoiceSystem.app stage/
 app=stage/InvokeInvoiceSystem.app
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = invoice_icon.icns
+cmp "$app/Contents/Resources/invoice_icon.icns" forms/resources/icons/invoice_icon.icns
 "$(brew --prefix qtbase)/bin/macdeployqt" "$app" -libpath="$(brew --prefix qtsvg)/lib" -always-overwrite -codesign=-
 python3 .github/scripts/mac-relocate.py "$app"
 mkdir -p "$app/Contents/Resources/licenses"

@@ -137,3 +137,26 @@ records with the same business scoping and keeps invoice history.
 
 See [authentication.md](authentication.md#password-changes) for password changes.
 Deploy the matching backend before distributing the desktop update.
+
+## Remember Me (desktop opt-in)
+
+`POST /auth/login` accepts `remember: true` with `rememberVersion: 1` from
+clients that can safely store an optional `rememberToken`. The response still
+includes the ordinary `token` and `user`. A successful opt-in adds a separate
+`rememberToken` and fixed UTC `rememberUntil` (one calendar month from sign-in).
+If remembering is unavailable, sign-in still succeeds for the current session.
+Older clients and unchecked sign-ins do not receive a durable credential.
+
+Send the remembered credential only as a Bearer token to `POST /auth/resume`
+or `POST /auth/logout`. Resume returns a new ordinary bearer, the same fixed
+deadline, and the public profile. It never extends the deadline. Ordinary
+bearers still last at most eight hours; remembered sign-ins can reopen the
+app to resume without a password. Business routes do not accept the durable
+credential. A logout revokes it, and changing or resetting the password or
+deleting the account makes it invalid. HTTP 401 on resume means the stored
+credential must be discarded; a connection or service failure is retryable.
+
+The desktop stores the remembered credential only in QtKeychain, with
+insecure fallback disabled. Non-secret settings choose the keychain entry.
+No password or ordinary access token is persisted. On Linux a working
+system secret service is needed; otherwise sign-in is not remembered.

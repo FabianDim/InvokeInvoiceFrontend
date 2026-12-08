@@ -28,6 +28,10 @@ if (Test-Path -LiteralPath $packagePath) {
 New-Item -ItemType Directory $packagePath | Out-Null
 Copy-Item -LiteralPath (Join-Path $buildPath 'InvokeInvoiceSystem.exe') -Destination $packagePath
 $executable = Join-Path $packagePath 'InvokeInvoiceSystem.exe'
+
+# Verify the compiled icon in the exact executable that the package ships.
+& (Join-Path $PSScriptRoot 'verify-windows-app-icon.ps1') -Executable $executable `
+    -Icon (Join-Path $PSScriptRoot '../../forms/resources/icons/invoice_icon.ico')
 if ($Static) {
     # A developer machine can hide accidental shared linkage through its installed
     # runtimes. Reject non-Windows imports before testing the EXE in isolation.
