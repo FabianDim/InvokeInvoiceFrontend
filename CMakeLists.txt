@@ -161,6 +161,13 @@ if(BUILD_TESTING)
     endif()
     add_custom_target(all-tests DEPENDS BusinessSessionTests FrontendSessionTests LoggingTests UpdateTests InvokeInvoiceSystem)
     if(WIN32)
+        find_program(INVOICE_POWERSHELL NAMES powershell.exe pwsh.exe REQUIRED)
+        add_test(NAME WindowsDesktopIcon
+            COMMAND "${INVOICE_POWERSHELL}" -NoProfile -NonInteractive
+                -File "${CMAKE_SOURCE_DIR}/.github/scripts/verify-windows-app-icon.ps1"
+                -Executable "$<TARGET_FILE:InvokeInvoiceSystem>"
+                -Icon "${CMAKE_SOURCE_DIR}/forms/resources/icons/invoice_icon.ico")
+        set_tests_properties(WindowsDesktopIcon PROPERTIES LABELS local TIMEOUT 30)
         add_test(NAME WindowsDesktopStartup COMMAND InvokeInvoiceSystem --version)
         add_test(NAME WindowsUpdateSelfCheck COMMAND InvokeInvoiceSystem --update-self-check)
         set_tests_properties(WindowsDesktopStartup WindowsUpdateSelfCheck PROPERTIES LABELS local TIMEOUT 30
