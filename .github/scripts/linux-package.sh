@@ -30,5 +30,9 @@ Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins
 Description: Invoke Business Management System desktop for Ubuntu 26.04
 EOF
 dpkg-deb --root-owner-group --build "$root" "out/IBMS-$VERSION-ubuntu26.04-amd64.deb"
+# Verify the published archive resolves the desktop launcher icon to the shared artwork.
+package="out/IBMS-$VERSION-ubuntu26.04-amd64.deb"
+dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/share/applications/invoke-ibms.desktop | grep -Fx 'Icon=invoke-ibms'
+dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/share/pixmaps/invoke-ibms.png | cmp - forms/resources/icons/invoice_icon.png
 cp LICENSE out/IBMS-linux-LICENSE.txt
 (cd out && sha256sum *.deb > "IBMS-$VERSION-linux.sha256")

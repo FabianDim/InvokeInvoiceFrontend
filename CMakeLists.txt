@@ -125,6 +125,12 @@ if(WIN32)
     target_sources(InvokeInvoiceSystem PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/InvokeInvoiceSystem.rc")
     qt_import_plugins(InvokeInvoiceSystem INCLUDE Qt6::QWindowsIntegrationPlugin)
 endif()
+if(APPLE)
+    set(INVOICE_MAC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/forms/resources/icons/invoice_icon.icns")
+    set_source_files_properties("${INVOICE_MAC_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(InvokeInvoiceSystem PROPERTIES MACOSX_BUNDLE_ICON_FILE "invoice_icon.icns")
+    target_sources(InvokeInvoiceSystem PRIVATE "${INVOICE_MAC_ICON}")
+endif()
 
 function(register_invoice_test name target label)
     add_test(NAME ${name} COMMAND ${target})
@@ -155,6 +161,13 @@ if(BUILD_TESTING)
     endif()
     add_custom_target(all-tests DEPENDS BusinessSessionTests FrontendSessionTests LoggingTests UpdateTests InvokeInvoiceSystem)
     if(WIN32)
+        find_program(INVOICE_POWERSHELL NAMES powershell.exe pwsh.exe REQUIRED)
+        add_test(NAME WindowsDesktopIcon
+            COMMAND "${INVOICE_POWERSHELL}" -NoProfile -NonInteractive
+                -File "${CMAKE_SOURCE_DIR}/.github/scripts/verify-windows-app-icon.ps1"
+                -Executable "$<TARGET_FILE:InvokeInvoiceSystem>"
+                -Icon "${CMAKE_SOURCE_DIR}/forms/resources/icons/invoice_icon.ico")
+        set_tests_properties(WindowsDesktopIcon PROPERTIES LABELS local TIMEOUT 30)
         add_test(NAME WindowsDesktopStartup COMMAND InvokeInvoiceSystem --version)
         add_test(NAME WindowsUpdateSelfCheck COMMAND InvokeInvoiceSystem --update-self-check)
         set_tests_properties(WindowsDesktopStartup WindowsUpdateSelfCheck PROPERTIES LABELS local TIMEOUT 30
