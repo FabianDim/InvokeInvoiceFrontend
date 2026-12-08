@@ -70,7 +70,8 @@ void LoginPage::createPageLayout() {
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 
-    remember_me_ = new QCheckBox("Remember Me");
+    remember_me_ = new QCheckBox(tr("Remember me for one month on this device"));
+    remember_me_->setChecked(false);
     auto* email_label = UiStyle::input_label("Email", form_layout_, true);
     email_label->setBuddy(email_input_);
     auto* password_label = UiStyle::input_label("Password", form_layout_, true);

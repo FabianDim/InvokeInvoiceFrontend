@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QDeadlineTimer>
 #include <QTimer>
+#include <QDateTime>
 #include "Application/Invoices/OfflineInvoiceSession.h"
 #include "Domain/Accounts/Interfaces/IAccountManager.h"
 
@@ -34,6 +35,7 @@ class ApiClient : public QObject {
     void get_invoices(int offset = 0);
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
+    void restore_remembered_session();
     void do_login(const QString& email, const QString& password, bool remember);
     void do_signup(const QJsonDocument& details);
     void verify_email(const QString& email, const QString& code);
@@ -88,6 +90,8 @@ class ApiClient : public QObject {
     void pdf_failed(const QString& message);
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
+    void remembered_session_expired();
+    void remember_me_notice(const QString& message);
     void login_failed(const QString& message, bool credentials_rejected = false);
     void signup_succeeded();
     void verification_required(const QString& email);
@@ -103,6 +107,16 @@ class ApiClient : public QObject {
     void invoice_stock_save_failed(const QString& message, quint64 request_id);
 
   private:
+    QString remember_store_key() const;
+    void write_remembered_session(const QByteArray& credential, const QDateTime& expiry);
+    void clear_remembered_storage();
+    void revoke_token(const QByteArray& credential);
+    void accept_authenticated_identity(const QByteArray& token, const QJsonObject& identity);
+    void watch_remembered_expiry();
+    QByteArray remembered_token_;
+    QDateTime remembered_expiry_;
+    QTimer* remembered_timer_ = nullptr;
+    bool restoring_ = false;
     QByteArray demo_token_;
     QString demo_id_;
     QString demo_created_, demo_expires_;

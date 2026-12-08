@@ -1,4 +1,6 @@
 #include <optional>
+#include <utility>
+#include <algorithm>
 #include "Domain/Records/RecordDefinition.h"
 #include "Domain/Business/InvoicePreferences.h"
 #include "Domain/Invoices/InvoiceFilename.h"
@@ -15,11 +17,28 @@
 #include <QTimer>
 #include <QGuiApplication>
 #include <QCryptographicHash>
+#include <QSettings>
+#include <QUuid>
+#include <qt6keychain/keychain.h>
 
 using namespace Infrastructure::Http;
 
+namespace {
+const auto remember_service = QStringLiteral("keychain.invoke.remember-me.v1");
+bool remembered_token_valid(const QByteArray& token) {
+    static const QRegularExpression pattern(QStringLiteral("^rm1_[a-f0-9]{64}$"));
+    return pattern.match(QString::fromLatin1(token)).hasMatch();
+}
+QDateTime remember_date(const QJsonObject& doc) {
+    return QDateTime::fromString(doc.value("rememberUntil").toString(), Qt::ISODateWithMs).toUTC();
+}
+}
+
 ApiClient::ApiClient(const QUrl& baseUrl, Invoke::Domain::Accounts::IAccountManager* mgr, QObject* parent)
     : QObject(parent), networkManager_(new QNetworkAccessManager(this)), baseUrl_(baseUrl), account_manager_(mgr) {
+    remembered_timer_ = new QTimer(this);
+    remembered_timer_->setSingleShot(true);
+    connect(remembered_timer_, &QTimer::timeout, this, &ApiClient::watch_remembered_expiry);
     demo_timer_ = new QTimer(this);
     demo_timer_->setInterval(1000);
     connect(demo_timer_, &QTimer::timeout, this, [this] {
@@ -27,7 +46,9 @@ ApiClient::ApiClient(const QUrl& baseUrl, Invoke::Domain::Accounts::IAccountMana
     });
     if (auto* application = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(application, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-            if (state == Qt::ApplicationActive && offline_ && check_demo()) request_demo_session(false);
+            if (state != Qt::ApplicationActive) return;
+            if (offline_ && check_demo()) request_demo_session(false);
+            watch_remembered_expiry();
         });
     connect(this, &ApiClient::login_succeeded, this, []() {
         qCDebug(Infrastructure::Logging::auth) << "event=client.login_succeeded";
@@ -311,8 +332,14 @@ void ApiClient::clear_session() {
         account_manager_->logOut();
     offline_session_ = Application::Invoices::OfflineInvoiceSession{};
     loginInProgress_ = false;
+    restoring_ = false;
+    const auto previous_remembered = std::exchange(remembered_token_, QByteArray{});
+    remembered_expiry_ = {};
+    remembered_timer_->stop();
+    clear_remembered_storage();
     // Disconnect before aborting: no late online response may populate a demo.
     for (auto* reply : networkManager_->findChildren<QNetworkReply*>()) {
+        if (reply->property("invokeRevokingSession").toBool()) continue;
         qCDebug(Infrastructure::Logging::http)
             << "event=client.request.cancelled request_id=" << reply->request().rawHeader("X-Request-ID");
         reply->disconnect(this);
@@ -331,15 +358,8 @@ void ApiClient::clear_session() {
         auto* reply = networkManager_->post(request, QByteArray("{}"));
         connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     }
-    if (!old_token.isEmpty()) {
-        QUrl url = baseUrl_;
-        url.setPath("/auth/logout");
-        auto request = make_request(url);
-        request.setRawHeader("Authorization", "Bearer " + old_token);
-        auto* reply = networkManager_->post(request, QByteArray("{}"));
-        Infrastructure::Logging::traceReply(reply);
-        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-    }
+    if (!old_token.isEmpty()) revoke_token(old_token);
+    if (!previous_remembered.isEmpty()) revoke_token(previous_remembered);
 }
 
 void ApiClient::get_register(const QString& from, const QString& through, const QString& path) {
@@ -1071,6 +1091,169 @@ void ApiClient::post_resource(const QString& resource,
                 }
             });
 }
+QString ApiClient::remember_store_key() const {
+    // Isolate credentials for different hosted or local backends.
+    auto origin = baseUrl_;
+    origin.setPath(QString{}); origin.setFragment(QString{}); origin.setQuery(QString{});
+    return QString::fromLatin1(QCryptographicHash::hash(origin.toEncoded(), QCryptographicHash::Sha256).toHex());
+}
+
+void ApiClient::watch_remembered_expiry() {
+    if (!remembered_expiry_.isValid()) return;
+    const auto remaining = QDateTime::currentDateTimeUtc().msecsTo(remembered_expiry_);
+    if (remaining <= 0) {
+        clear_session();
+        emit remembered_session_expired();
+        return;
+    }
+    // Recheck after clock changes and avoid QTimer's signed-millisecond limit.
+    remembered_timer_->start(static_cast<int>(std::min<qint64>(remaining, 60000)));
+}
+
+void ApiClient::revoke_token(const QByteArray& credential) {
+    if (credential.isEmpty()) return;
+    auto url = baseUrl_; url.setPath("/auth/logout");
+    auto request = make_request(url);
+    request.setRawHeader("Authorization", "Bearer " + credential);
+    auto* reply = networkManager_->post(request, QByteArray("{}"));
+    reply->setProperty("invokeRevokingSession", true);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, remembered = remembered_token_valid(credential)] {
+        reply->deleteLater();
+        if (remembered && reply->error() != QNetworkReply::NoError)
+            emit remember_me_notice(tr("This device is signed out, but the server could not confirm revocation of the remembered sign-in."));
+    });
+}
+
+void ApiClient::clear_remembered_storage() {
+    const auto key = remember_store_key();
+    QSettings settings;
+    // The marker is not a credential. Clear before deleting so a failed
+    // keychain deletion or a late write cannot turn into another auto-login.
+    const auto marker = settings.value("remember/" + key).toString();
+    if (marker.isEmpty()) return;
+    settings.remove("remember/" + key);
+    settings.sync();
+    auto* job = new QKeychain::DeletePasswordJob(remember_service, this);
+    job->setKey(key + marker);
+    job->setInsecureFallback(false);
+    job->start();
+}
+
+void ApiClient::write_remembered_session(const QByteArray& credential, const QDateTime& expiry) {
+    const auto key = remember_store_key();
+    const auto marker = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto generation = session_generation_;
+    auto* job = new QKeychain::WritePasswordJob(remember_service, this);
+    job->setKey(key + marker);
+    job->setInsecureFallback(false);
+    job->setBinaryData(QJsonDocument(QJsonObject{{"marker", marker}, {"token", QString::fromLatin1(credential)},
+        {"rememberUntil", expiry.toString(Qt::ISODateWithMs)}}).toJson(QJsonDocument::Compact));
+    connect(job, &QKeychain::Job::finished, this, [this, job, credential, expiry, key, marker, generation](QKeychain::Job*) {
+        if (generation != session_generation_) {
+            if (job->error() == QKeychain::NoError) {
+                auto* discard = new QKeychain::DeletePasswordJob(remember_service, this);
+                discard->setKey(key + marker);
+                discard->setInsecureFallback(false);
+                discard->start();
+            }
+            revoke_token(credential);
+            return;
+        }
+        if (job->error() != QKeychain::NoError || QDateTime::currentDateTimeUtc() >= expiry) {
+            revoke_token(credential);
+            emit remember_me_notice(tr("Signed in for this session. Remember Me could not use your device's secure storage."));
+            return;
+        }
+        QSettings settings;
+        settings.setValue("remember/" + key, marker);
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            clear_remembered_storage();
+            revoke_token(credential);
+            emit remember_me_notice(tr("Signed in for this session. Remember Me could not save your sign-in."));
+            return;
+        }
+        remembered_token_ = credential;
+        remembered_expiry_ = expiry;
+        watch_remembered_expiry();
+    });
+    job->start();
+}
+
+void ApiClient::restore_remembered_session() {
+    if (offline_ || loginInProgress_ || restoring_ || !session_token_.isEmpty()) return;
+    const auto key = remember_store_key();
+    const auto marker = QSettings().value("remember/" + key).toString();
+    if (marker.isEmpty()) return;
+    restoring_ = true;
+    const auto generation = session_generation_;
+    auto* read = new QKeychain::ReadPasswordJob(remember_service, this);
+    read->setKey(key + marker);
+    read->setInsecureFallback(false);
+    connect(read, &QKeychain::Job::finished, this, [this, read, marker, generation](QKeychain::Job*) {
+        if (generation != session_generation_) return;
+        if (read->error() != QKeychain::NoError) {
+            if (read->error() == QKeychain::EntryNotFound) clear_remembered_storage();
+            restoring_ = false;
+            return; // A locked/unavailable keychain is not a revoked login.
+        }
+        const auto saved = QJsonDocument::fromJson(read->binaryData()).object();
+        const auto token = saved.value("token").toString().toLatin1();
+        const auto expiry = remember_date(saved);
+        if (saved.value("marker").toString() != marker || !remembered_token_valid(token) || !expiry.isValid() ||
+            expiry <= QDateTime::currentDateTimeUtc()) {
+            clear_remembered_storage();
+            restoring_ = false;
+            return;
+        }
+        // Also retain it for explicit local sign-out/cancellation while the request is in flight.
+        remembered_token_ = token;
+        auto url = baseUrl_; url.setPath("/auth/resume");
+        auto request = make_request(url);
+        request.setTransferTimeout(8000);
+        request.setRawHeader("Authorization", "Bearer " + token);
+        auto* reply = networkManager_->post(request, QByteArray("{}"));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, expiry, generation] {
+            reply->deleteLater();
+            if (generation != session_generation_) return;
+            restoring_ = false;
+            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status == 401) {
+                clear_remembered_storage();
+                remembered_token_.clear();
+                return;
+            }
+            if (reply->error() != QNetworkReply::NoError) {
+                emit remember_me_notice(tr("Could not restore your sign-in. You can sign in manually or reopen the app to retry."));
+                return; // Keep the entry through a network or server outage.
+            }
+            const auto data = QJsonDocument::fromJson(reply->readAll()).object();
+            const auto identity = data.value("user").toObject();
+            const auto access = data.value("token").toString().toLatin1();
+            if (!data.value("ok").toBool() || access.isEmpty() || identity.value("_id").toString().isEmpty() ||
+                remember_date(data) != expiry || expiry <= QDateTime::currentDateTimeUtc()) {
+                clear_remembered_storage();
+                remembered_token_.clear();
+                return;
+            }
+            remembered_expiry_ = expiry;
+            watch_remembered_expiry();
+            accept_authenticated_identity(access, identity);
+        });
+    });
+    read->start();
+}
+
+void ApiClient::accept_authenticated_identity(const QByteArray& token, const QJsonObject& identity) {
+    session_token_ = token;
+    auto user = std::make_shared<User>(identity.value("email").toString().toStdString(), "");
+    user->setMongoUserID(identity.value("_id").toString().toStdString());
+    user->setFirstName(identity.value("firstName").toString().toStdString());
+    user->setLastName(identity.value("lastName").toString().toStdString());
+    if (account_manager_) account_manager_->set_authenticated_user(std::move(user));
+    emit login_succeeded();
+}
+
 void Infrastructure::Http::ApiClient::do_login(const QString& email, const QString& password, bool remember) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.do_login");
     if (offline_) {
@@ -1098,9 +1281,10 @@ void Infrastructure::Http::ApiClient::do_login(const QString& email, const QStri
     json["email"] = email;
     json["password"] = password;
     json["remember"] = remember;
+    if (remember) json["rememberVersion"] = 1;
     auto* reply = networkManager_->post(request, QJsonDocument(json).toJson());
     Infrastructure::Logging::traceReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, email, session]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, email, session, remember]() {
         Infrastructure::Logging::RequestContext context(reply->request().rawHeader("X-Request-ID"));
         reply->deleteLater();
         if (session != session_generation_) return;
@@ -1114,15 +1298,14 @@ void Infrastructure::Http::ApiClient::do_login(const QString& email, const QStri
                 reply->deleteLater();
                 return;
             }
-            qCDebug(Infrastructure::Logging::auth) << "event=client.session.accepted";
-            session_token_ = token;
-            auto user = std::make_shared<User>(identity.value("email").toString().toStdString(), "");
-            user->setMongoUserID(identity.value("_id").toString().toStdString());
-            user->setFirstName(identity.value("firstName").toString().toStdString());
-            user->setLastName(identity.value("lastName").toString().toStdString());
-            if (account_manager_)
-                account_manager_->set_authenticated_user(std::move(user));
-            emit login_succeeded();
+            accept_authenticated_identity(token, identity);
+            if (remember) {
+                const auto credential = response.value("rememberToken").toString().toLatin1();
+                const auto expiry = remember_date(response);
+                if (remembered_token_valid(credential) && expiry.isValid() && expiry > QDateTime::currentDateTimeUtc())
+                    write_remembered_session(credential, expiry);
+                else emit remember_me_notice(tr("Signed in for this session. The server could not enable Remember Me."));
+            }
         } else {
             if (response.value("code").toString() == "email_verification_required") {
                 emit verification_required(email.trimmed().toLower());
