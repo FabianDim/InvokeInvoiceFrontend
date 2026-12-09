@@ -11,6 +11,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include "View/UiStyle.h"
+#include "View/GoogleSignInButton.h"
 using namespace App::Views;
 
 LoginPage::LoginPage(QWidget* parent) : QWidget(parent) {
@@ -90,6 +91,15 @@ void LoginPage::createPageLayout() {
     buttons->addWidget(signup_button, 1);
     connect(signup_button, &QPushButton::clicked, this, [this]() { emit navigate_to(Page::Signup); });
 
+    google_button_ = new QPushButton(tr("Sign in with Google"), button_layout_);
+    google_button_->setObjectName("google_login_button");
+    UiStyle::button(google_button_);
+    set_google_button(google_button_, false, tr("Sign in with Google"), tr("Cancel Google sign-in"));
+    button_container->addWidget(google_button_);
+    connect(google_button_, &QPushButton::clicked, this, [this] {
+        emit google_requested(remember_me_->isChecked());
+    });
+
     auto* remember = new QHBoxLayout(remember_me_layout_);
     remember->setContentsMargins(0, 0, 0, 0);
     remember->addWidget(remember_me_);
@@ -128,6 +138,7 @@ void LoginPage::on_login_clicked() {
     set_status({});
     login_button_->setText(tr("Signing in…"));
     login_button_->setEnabled(false);
+    google_button_->setEnabled(false);
     QString email = email_input_->text();
     QString password = password_input_->text();
     const QString trimmed_email = email.trimmed();
@@ -142,9 +153,16 @@ void LoginPage::set_status(const QString& message) {
     static_cast<QGraphicsOpacityEffect*>(status_label_->graphicsEffect())->setOpacity(1.0);
     login_button_->setText(tr("Login"));
     login_button_->setEnabled(true);
+    google_button_->setEnabled(true);
     status_label_->setStyleSheet({});
     UiStyle::message(status_label_, message);
     status_label_->setVisible(!message.isEmpty());
+}
+
+void LoginPage::set_google_status(bool pending, const QString& message) {
+    set_status(message);
+    set_google_button(google_button_, pending, tr("Sign in with Google"), tr("Cancel Google sign-in"));
+    login_button_->setEnabled(!pending);
 }
 
 void LoginPage::show_login_failure(const QString& message, bool credentials_rejected) {
