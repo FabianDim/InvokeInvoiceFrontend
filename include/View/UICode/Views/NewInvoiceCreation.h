@@ -36,6 +36,7 @@ class InvoiceDetailsInput : public QWidget {
   private:
     void create_page_layout();
     void update_client_selection();
+    QLabel* title_ = nullptr;
     QComboBox* client_select_;
     QLabel* client_details_;
     QLabel* client_status_;

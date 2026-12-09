@@ -310,7 +310,9 @@ void ApiClient::set_offline(bool offline) {
     if (offline) request_demo_session(true);
 }
 
-void ApiClient::clear_session() {
+void ApiClient::clear_session() { clear_session_state(true); }
+
+void ApiClient::clear_session_state(bool revoke_credentials) {
     const auto old_demo = demo_token_;
     demo_token_.clear(); demo_id_.clear(); demo_created_.clear(); demo_expires_.clear();
     demo_deadline_ = QDeadlineTimer(0); demo_lease_ = QDeadlineTimer(0);
@@ -358,8 +360,10 @@ void ApiClient::clear_session() {
         auto* reply = networkManager_->post(request, QByteArray("{}"));
         connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     }
-    if (!old_token.isEmpty()) revoke_token(old_token);
-    if (!previous_remembered.isEmpty()) revoke_token(previous_remembered);
+    if (revoke_credentials) {
+        if (!old_token.isEmpty()) revoke_token(old_token);
+        if (!previous_remembered.isEmpty()) revoke_token(previous_remembered);
+    }
 }
 
 void ApiClient::get_register(const QString& from, const QString& through, const QString& path) {
@@ -423,6 +427,12 @@ void ApiClient::get_invoices(int offset) {
             session != session_generation_)
             return;
         const auto data = QJsonDocument::fromJson(reply->readAll());
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 &&
+            current_business_.value("AccessRole").toString() == "member") {
+            business_selected({});
+            emit business_access_lost(business);
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError || !data.object().value("invoices").isArray() ||
             data.object().value("BusinessID").toString() != business) {
             emit invoice_history_failed(data.object().value("error").toString("Could not load invoices."));
@@ -577,6 +587,12 @@ void ApiClient::get_business_items(bool refresh) {
             return;
         }
         business_items_reply_ = nullptr;
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 &&
+            current_business_.value("AccessRole").toString() == "member") {
+            business_selected({});
+            emit business_access_lost(business_id);
+            return;
+        }
         QJsonParseError error{};
         const auto data = QJsonDocument::fromJson(reply->readAll(), &error);
         if (reply->error() != QNetworkReply::NoError) {
@@ -764,6 +780,7 @@ void Infrastructure::Http::ApiClient::business_selected(const QJsonObject& biz) 
     const auto id = biz.value("_id").toString();
     if (id != current_business_id_) {
         ++invoice_generation_;
+        ++business_access_generation_;
         invoice_directory_.clear();
         invoice_filename_.clear();
         qCDebug(Infrastructure::Logging::http) << "event=business.changed invoice_reset=true";
@@ -1446,6 +1463,32 @@ void Infrastructure::Http::ApiClient::update_record(const QString& resource, con
             saved();
         } else
             failed(response.value("error").toString("Could not save record. Please try again."));
+    });
+}
+
+void ApiClient::logout_all_sessions() {
+    if (offline_ || session_token_.isEmpty()) {
+        emit logout_all_sessions_failed(tr("Sign in to sign out on all devices."));
+        return;
+    }
+    auto url = baseUrl_; url.setPath("/auth/logout-all");
+    const auto session = session_generation_;
+    auto* reply = networkManager_->post(make_request(url), QByteArray("{}"));
+    Infrastructure::Logging::traceReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, session] {
+        reply->deleteLater();
+        if (session != session_generation_) return;
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        if (status == 200 && reply->error() == QNetworkReply::NoError && response.value("ok").toBool()) {
+            clear_session_state(false); // The backend already revoked both credentials.
+            emit all_sessions_logged_out();
+        } else {
+            const auto fallback = status == 404
+                ? tr("This server does not support signing out on all devices yet.")
+                : tr("Could not confirm sign-out on all devices. Please try again.");
+            emit logout_all_sessions_failed(response.value("error").toString(fallback));
+        }
     });
 }
 

@@ -22,6 +22,17 @@ Failed downloads or local saves leave the existing PDF, stock and history unchan
 Retries do not deduct stock twice. Exiting the demo clears its records; exported
 PDFs remain on your computer. The demo supports up to 100 lines and an 8 MiB request.
 
+## Invite people to a business
+
+Choose a business you own and open **Manage business access** to create an
+invitation or remove existing access. Basic includes 5 invited seats and
+Executive includes 1,000, shared across businesses you own. The owner is not a
+seat; active members and pending invitations use seats. Invitations expire after
+14 days. Tell the invitee to verify that same email address, sign in and open
+**Business invitations** to accept; the app does not send an email. Invited
+members can work on invoices, customers and stock without owning the business
+or controlling its settings or membership.
+
 ## Build on Windows
 
 Install Visual Studio 2022 or newer with C++ desktop tools, CMake, Ninja and Git.
@@ -77,6 +88,7 @@ python -m unittest discover -s tests -p test_update_signing_keys.py -v
 
 FrontendSession tests mock HTTP transport, login, demo export, retries, rate limits,
 response limits and session isolation. BusinessSession tests forms and local records.
+BusinessAccess tests Dashboard invitations, seat limits and access changes.
 Update and Logging cover signed updates and logging. No private source or database
 is needed. UI capture is opt-in. To test the real backend locally:
 

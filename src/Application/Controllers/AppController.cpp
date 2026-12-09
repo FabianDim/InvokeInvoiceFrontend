@@ -22,6 +22,10 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(api_, &Infrastructure::Http::ApiClient::business_list_loading, this, [this]() { main_->dashboard_page()->set_loading(true); });
     connect(api_, &Infrastructure::Http::ApiClient::business_list_failed, main_->dashboard_page(), &App::Views::Dashboard::set_error);
     connect(main_->dashboard_page(), &App::Views::Dashboard::retry_businesses, api_, &Infrastructure::Http::ApiClient::get_business_list);
+    connect(main_->dashboard_page(), &App::Views::Dashboard::business_access_requested,
+            api_, &Infrastructure::Http::ApiClient::request_business_access);
+    connect(api_, &Infrastructure::Http::ApiClient::business_access_finished,
+            main_->dashboard_page(), &App::Views::Dashboard::business_access_finished);
     connect(main_->default_invoice_settings_page(), &App::Views::DefaultInvoiceSettings::save_requested,
             api_, &Infrastructure::Http::ApiClient::save_invoice_settings);
     connect(api_, &Infrastructure::Http::ApiClient::invoice_settings_saved,
@@ -143,6 +147,13 @@ AppController::AppController(App::Views::MainWindow* main,
                      &App::Views::Dashboard::business_chosen,
                      api_,
                      &Infrastructure::Http::ApiClient::business_selected);
+    connect(api_, &Infrastructure::Http::ApiClient::business_access_lost, this, [this](const QString& business_id) {
+        main_->dashboard_page()->forget_business(business_id);
+        main_->clear_navigation();
+        page_navigation(Page::Dashboard);
+        main_->statusBar()->showMessage(tr("You no longer have access to that business."), 12000);
+        api_->get_business_list();
+    });
     connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen, main_->invoices_page(), &App::Views::InvoicesPage::business_selected);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::navigate_to, this, &AppController::page_navigation);
     connect(main_->invoices_page(), &App::Views::InvoicesPage::register_requested, api_, &Infrastructure::Http::ApiClient::get_register);
@@ -163,6 +174,15 @@ AppController::AppController(App::Views::MainWindow* main,
                      this, &AppController::page_navigation);
     QObject::connect(main_->default_invoice_settings_page(), &App::Views::DefaultInvoiceSettings::navigate_to,
                      this, &AppController::page_navigation);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::logout_all_sessions_requested,
+            api_, &Infrastructure::Http::ApiClient::logout_all_sessions);
+    connect(api_, &Infrastructure::Http::ApiClient::logout_all_sessions_failed,
+            main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
+    connect(api_, &Infrastructure::Http::ApiClient::all_sessions_logged_out, this, [this, clear_session_views] {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status(tr("Signed out on all devices."));
+    });
     connect(main_->account_settings_page(), &App::Views::ManagementForm::password_change_requested, api_, &Infrastructure::Http::ApiClient::change_password);
     connect(api_, &Infrastructure::Http::ApiClient::password_change_failed, main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
     connect(api_, &Infrastructure::Http::ApiClient::password_changed, this, [this, clear_session_views]() {
@@ -312,7 +332,8 @@ void AppController::resource_saved(const QString& resource) {
 void AppController::page_navigation(Page page) {
     qCDebug(Infrastructure::Logging::ui) << "event=ui.navigation.requested page=" << static_cast<int>(page) << "offline=" << api_->is_offline();
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "AppController.page_navigation");
-    if (page == Page::DefaultInvoiceSettings && !main_->dashboard_page()->has_business())
+    if (page == Page::DefaultInvoiceSettings &&
+        (!main_->dashboard_page()->has_business() || main_->dashboard_page()->active_business_is_member()))
         return;
     if (api_->is_offline() && (page == Page::AccountSettings || page == Page::Login || page == Page::Signup)) {
         qCDebug(Infrastructure::Logging::ui) << "event=ui.navigation.blocked reason=offline_mode";

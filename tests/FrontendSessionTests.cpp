@@ -3,6 +3,9 @@
 #include "Domain/Accounts/User.h"
 #include "Infrastructure/Http/ApiClient.h"
 #include <QHttpServer>
+#include <QMessageBox>
+#include <QPushButton>
+#include "View/UICode/Views/ManagementForm.h"
 #include <QHttpServerResponder>
 #include <QJsonArray>
 #include <QFile>
@@ -238,6 +241,55 @@ class FrontendSessionTests : public QObject {
         QSignalSpy ended(&api, &ApiClient::demo_ended), saved(&api, &ApiClient::pdf_generated);
         api.stock_list(demo_lines(api)); QTRY_COMPARE(ended.count(), 1);
         QVERIFY(saved.isEmpty()); QVERIFY(!QFile::exists(output.filePath("demo.pdf"))); QVERIFY(!api.is_offline());
+    }
+
+    void account_sign_out_all_is_confirmed_and_clears_only_after_success() {
+        SessionServer server; QVERIFY(server.start());
+        bool serverFailed = true;
+        QList<QByteArray> authorizations, bodies;
+        QVERIFY(server.http.route("/auth/logout-all", QHttpServerRequest::Method::Post, [&](const QHttpServerRequest& request) {
+            authorizations.append(request.value("Authorization"));
+            bodies.append(request.body());
+            return serverFailed ? QHttpServerResponse(QJsonObject{{"error", "Temporarily unavailable"}}, StatusCode::ServiceUnavailable)
+                                : QHttpServerResponse(QJsonObject{{"ok", true}});
+        }));
+        FrontendAccountSession account;
+        ApiClient api(server.url(), &account);
+        App::Views::ManagementForm form("Account", "account", {"Current password", "New password", "Confirm password"});
+        form.show();
+        connect(&form, &App::Views::ManagementForm::logout_all_sessions_requested, &api, &ApiClient::logout_all_sessions);
+        connect(&api, &ApiClient::logout_all_sessions_failed, &form, &App::Views::ManagementForm::save_failed);
+        QSignalSpy submitted(&form, &App::Views::ManagementForm::logout_all_sessions_requested);
+        QSignalSpy login(&api, &ApiClient::login_succeeded), completed(&api, &ApiClient::all_sessions_logged_out);
+        QSignalSpy failed(&api, &ApiClient::logout_all_sessions_failed);
+        api.do_login("person@example.invalid", "Synthetic1!", false);
+        QTRY_COMPARE(login.count(), 1);
+
+        auto* button = form.findChild<QPushButton*>("account_logout_all");
+        QVERIFY(button);
+        const auto answer = [&](bool accept) {
+            QTimer::singleShot(0, &form, [&form, accept] {
+                auto* box = form.findChild<QMessageBox*>("account_logout_all_confirmation");
+                if (!box) return;
+                auto* target = accept ? box->findChild<QPushButton*>("account_logout_all_accept") : box->button(QMessageBox::Cancel);
+                if (target) target->click(); else box->reject();
+            });
+            button->click();
+        };
+        answer(false);
+        QCOMPARE(submitted.count(), 0);
+        QVERIFY(authorizations.isEmpty());
+        answer(true);
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(account.is_logged_in());
+        QVERIFY(button->isEnabled());
+        serverFailed = false;
+        answer(true);
+        QTRY_COMPARE(completed.count(), 1);
+        QVERIFY(!account.is_logged_in());
+        QCOMPARE(authorizations, (QList<QByteArray>{"Bearer session-1", "Bearer session-1"}));
+        QCOMPARE(bodies, (QList<QByteArray>{"{}", "{}"}));
+        QVERIFY(server.logout_authorizations.isEmpty()); // Account-wide success needs no per-device duplicate.
     }
 
     void password_change_uses_bearer_and_clears_session_only_after_success() {

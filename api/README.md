@@ -160,3 +160,16 @@ The desktop stores the remembered credential only in QtKeychain, with
 insecure fallback disabled. Non-secret settings choose the keychain entry.
 No password or ordinary access token is persisted. On Linux a working
 system secret service is needed; otherwise sign-in is not remembered.
+
+See [Business invitations and access](business-access.md) for staff membership.
+
+### Sign out on all devices
+
+`POST /auth/logout-all` requires an ordinary signed-in bearer and an empty
+JSON object. The server uses the authenticated account, not an account ID
+from the request. An acknowledged `{"ok":true}` invalidates existing access
+tokens and Remember Me grants for that account only, including this device.
+New password sign-ins can create fresh sessions; the account password is not
+changed. In-flight operations already authorized may finish. Responses are
+not cached. A stale or absent bearer returns 401; a service error does not
+confirm sign-out. The desktop clears its local saved login on success.
