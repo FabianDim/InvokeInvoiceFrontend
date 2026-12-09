@@ -31,8 +31,8 @@ BusinessAccessDialog::BusinessAccessDialog(bool manage, QWidget* parent)
     heading_->setWordWrap(true);
     body->addWidget(heading_);
     auto* help = UiStyle::label(manage
-        ? tr("Invite someone using their sign-in email. They have 14 days to accept from Business invitations after verifying that address.")
-        : tr("These invitations were sent to the verified email for this account."), this, "subtitle");
+        ? tr("Invitations appear in the app, not by email. Ask the person to sign in with the verified address you enter and open Business invitations within 14 days.")
+        : tr("These invitations match the verified email address on your account."), this, "subtitle");
     help->setWordWrap(true);
     body->addWidget(help);
     summary_ = UiStyle::label({}, this, "status");
@@ -227,7 +227,7 @@ void BusinessAccessDialog::complete(Action action, const QString& business_id,
     }
     if (action == Action::Invite) {
         email_->clear();
-        UiStyle::message(status_, tr("Invitation created."));
+        UiStyle::message(status_, tr("Invitation created. Let the person know to open Business invitations in the app."));
     } else if (action == Action::Remove) {
         UiStyle::message(status_, tr("Access removed."));
     } else {
