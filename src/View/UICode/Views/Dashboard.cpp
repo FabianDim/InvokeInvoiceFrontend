@@ -1,4 +1,5 @@
 #include "View/UICode/Views/Dashboard.h"
+#include "View/UICode/Views/BusinessAccessDialog.h"
 #include "Infrastructure/Logging/Logging.h"
 #include "View/UiStyle.h"
 #include <QDesktopServices>
@@ -163,16 +164,26 @@ void App::Views::Dashboard::create_page_layout() {
              "A little housekeeping for your account.", 5, 1);
   layout->addWidget(invoices_button, 6, 0);
   layout->addWidget(default_invoice_settings_button, 6, 1);
+  manage_access_button_ = new QPushButton(tr("Manage business access"), content);
+  invitations_button_ = new QPushButton(tr("Business invitations"), content);
+  manage_access_button_->setObjectName("manage_business_access_button");
+  invitations_button_->setObjectName("business_invitations_button");
+  for (auto* button : {manage_access_button_, invitations_button_})
+    UiStyle::button(button, "secondary", true);
+  layout->addWidget(manage_access_button_, 7, 0);
+  layout->addWidget(invitations_button_, 7, 1);
+  manage_access_ = new BusinessAccessDialog(true, this);
+  business_invitations_ = new BusinessAccessDialog(false, this);
   loading_label_ = UiStyle::label("", content, "status");
   loading_label_->setObjectName("business_loading_status");
   loading_label_->setWordWrap(true);
-  layout->addWidget(loading_label_, 7, 0, 1, 2);
+  layout->addWidget(loading_label_, 8, 0, 1, 2);
   retry_businesses_button_ =
       new QPushButton("Retry loading businesses", content);
   UiStyle::button(retry_businesses_button_, "secondary", true);
   retry_businesses_button_->setObjectName("retry_businesses_button");
   retry_businesses_button_->hide();
-  layout->addWidget(retry_businesses_button_, 8, 0);
+  layout->addWidget(retry_businesses_button_, 9, 0);
   connect(retry_businesses_button_, &QPushButton::clicked, this,
           &Dashboard::retry_businesses);
 
@@ -186,6 +197,17 @@ void App::Views::Dashboard::create_page_layout() {
 }
 
 void Dashboard::button_connections() {
+  for (auto* dialog : {manage_access_, business_invitations_})
+    connect(dialog, &BusinessAccessDialog::request, this, &Dashboard::business_access_requested);
+  connect(manage_access_button_, &QPushButton::clicked, this, [this] {
+    const auto business = business_select_->currentData().toJsonObject();
+    const auto id = business.value("_id").toString();
+    if (logged_in_ && !offline_ && !id.isEmpty() && business.value("AccessRole").toString() == "owner")
+      manage_access_->open_for(id, business.value("BusinessName").toString(tr("your business")));
+  });
+  connect(invitations_button_, &QPushButton::clicked, this, [this] {
+    if (logged_in_ && !offline_) business_invitations_->open_for();
+  });
   connect(invoices_button, &QPushButton::clicked, this,
           [this]() { emit dash_navigation(Page::Invoices); });
   connect(default_invoice_settings_button, &QPushButton::clicked, this,
@@ -208,10 +230,12 @@ void Dashboard::button_connections() {
 
 void Dashboard::set_offline(bool offline) {
   offline_ = offline;
+  if (offline) reset_access_dialogs(true);
+  update_access_controls();
   if (offline)
     free_plan_ = false;
   update_subscription_banner();
-  default_invoice_settings_button->setVisible(has_business());
+  default_invoice_settings_button->setVisible(has_business() && !active_business_is_member());
   account_button->setVisible(!offline);
   findChild<QFrame *>("account_action_card")->setVisible(!offline);
   business_button->setText(offline ? "Create demo business"
@@ -235,9 +259,11 @@ void Dashboard::set_logged_in(bool logged_in) {
   if (!logged_in) {
     free_plan_ = false;
     banner_dismissed_ = false;
+    reset_access_dialogs(true);
   }
+  update_access_controls();
   update_subscription_banner();
-  default_invoice_settings_button->setVisible(has_business());
+  default_invoice_settings_button->setVisible(has_business() && !active_business_is_member());
 }
 
 void Dashboard::set_account_plan(const QString &plan) {
@@ -270,6 +296,21 @@ bool Dashboard::has_business() const {
               .value("_id")
               .toString()
               .isEmpty();
+}
+
+bool Dashboard::active_business_is_member() const {
+  return business_select_->currentData().toJsonObject().value("AccessRole").toString() == "member";
+}
+
+void Dashboard::forget_business(const QString& id) {
+  if (id.isEmpty() || business_select_->currentData().toJsonObject().value("_id").toString() != id)
+    return;
+  {
+    const QSignalBlocker blocker(business_select_);
+    business_select_->removeItem(business_select_->currentIndex());
+    business_select_->setCurrentIndex(0);
+  }
+  update_business_selection();
 }
 
 void Dashboard::populate_business_list(const QJsonDocument &list) {
@@ -325,13 +366,43 @@ void Dashboard::update_business_selection() {
   ::Infrastructure::Logging::Operation operation(
       ::Infrastructure::Logging::ui(), "Dashboard.update_business_selection");
   const bool selected = has_business();
-  default_invoice_settings_button->setVisible(selected);
+  const auto business = business_select_->currentData().toJsonObject();
+  const auto id = business.value("_id").toString();
+  if (access_business_id_ != id || business.value("AccessRole").toString() != "owner")
+    reset_access_dialogs(false);
+  access_business_id_ = id;
+  update_access_controls();
+  default_invoice_settings_button->setVisible(selected && !active_business_is_member());
+  business_button->setText(offline_ ? tr("Create demo business") : active_business_is_member() ? tr("Create a business") : tr("Configure business"));
   invoice_button->setEnabled(selected);
   client_button->setEnabled(selected);
   stock_button->setEnabled(selected);
   items_button->setEnabled(selected);
   invoices_button->setEnabled(selected);
   emit business_chosen(business_select_->currentData().toJsonObject());
+}
+
+void Dashboard::update_access_controls() {
+  const bool online = logged_in_ && !offline_;
+  const auto business = business_select_->currentData().toJsonObject();
+  manage_access_button_->setVisible(online && has_business() && business.value("AccessRole").toString() == "owner");
+  invitations_button_->setVisible(online);
+}
+
+void Dashboard::reset_access_dialogs(bool include_invitations) {
+  manage_access_->close();
+  manage_access_->reset();
+  if (include_invitations) {
+    business_invitations_->close();
+    business_invitations_->reset();
+  }
+}
+
+void Dashboard::business_access_finished(Application::Business::BusinessAccessAction action, const QString& business_id,
+                                         const QJsonDocument& result, const QString& error) {
+  using Action = Application::Business::BusinessAccessAction;
+  auto* dialog = action == Action::ListInvitations || action == Action::Accept ? business_invitations_ : manage_access_;
+  dialog->complete(action, business_id, result, error);
 }
 
 void Dashboard::set_loading(bool loading) {

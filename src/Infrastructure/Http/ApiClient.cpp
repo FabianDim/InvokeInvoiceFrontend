@@ -423,6 +423,12 @@ void ApiClient::get_invoices(int offset) {
             session != session_generation_)
             return;
         const auto data = QJsonDocument::fromJson(reply->readAll());
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 &&
+            current_business_.value("AccessRole").toString() == "member") {
+            business_selected({});
+            emit business_access_lost(business);
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError || !data.object().value("invoices").isArray() ||
             data.object().value("BusinessID").toString() != business) {
             emit invoice_history_failed(data.object().value("error").toString("Could not load invoices."));
@@ -577,6 +583,12 @@ void ApiClient::get_business_items(bool refresh) {
             return;
         }
         business_items_reply_ = nullptr;
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403 &&
+            current_business_.value("AccessRole").toString() == "member") {
+            business_selected({});
+            emit business_access_lost(business_id);
+            return;
+        }
         QJsonParseError error{};
         const auto data = QJsonDocument::fromJson(reply->readAll(), &error);
         if (reply->error() != QNetworkReply::NoError) {
@@ -764,6 +776,7 @@ void Infrastructure::Http::ApiClient::business_selected(const QJsonObject& biz) 
     const auto id = biz.value("_id").toString();
     if (id != current_business_id_) {
         ++invoice_generation_;
+        ++business_access_generation_;
         invoice_directory_.clear();
         invoice_filename_.clear();
         qCDebug(Infrastructure::Logging::http) << "event=business.changed invoice_reset=true";

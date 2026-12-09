@@ -1,5 +1,6 @@
 #pragma once
 #include "pch.h"
+#include "Application/Business/BusinessAccessAction.h"
 #include <QWidget>
 #include <QLabel>
 #include <QButtonGroup>
@@ -12,17 +13,23 @@
 
 namespace App {
 namespace Views {
+class BusinessAccessDialog;
+
 class Dashboard : public QWidget {
     Q_OBJECT
   public:
     Dashboard(QWidget* parent = nullptr);
     ~Dashboard() = default;
     bool has_business() const;
+    bool active_business_is_member() const;
+    void forget_business(const QString& id);
     void set_offline(bool offline);
     void set_logged_in(bool logged_in);
 
   public slots:
     void set_account_plan(const QString& plan);
+    void business_access_finished(Application::Business::BusinessAccessAction action, const QString& business_id,
+                                  const QJsonDocument& result, const QString& error);
     void select_after_loading(const QString& id) { pending_business_id_ = id; }
     void set_loading(bool loading);
     void set_error(const QString& message);
@@ -40,6 +47,13 @@ class Dashboard : public QWidget {
     QButtonGroup* button_group_;
     void button_connections();
     void update_business_selection();
+    void update_access_controls();
+    void reset_access_dialogs(bool include_invitations);
+    BusinessAccessDialog* manage_access_;
+    BusinessAccessDialog* business_invitations_;
+    QPushButton* manage_access_button_;
+    QPushButton* invitations_button_;
+    QString access_business_id_;
     QComboBox* business_select_;
     QLabel* loading_label_;
     QPushButton* retry_businesses_button_;
@@ -57,6 +71,8 @@ class Dashboard : public QWidget {
     void dash_navigation(Page page);
     void business_chosen(const QJsonObject& business);
     void retry_businesses();
+    void business_access_requested(Application::Business::BusinessAccessAction action, const QString& business_id,
+                                   const QString& value);
   protected:
     void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;

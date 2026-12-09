@@ -11,6 +11,7 @@
 #include <QDeadlineTimer>
 #include <QTimer>
 #include <QDateTime>
+#include "Application/Business/BusinessAccessAction.h"
 #include "Application/Invoices/OfflineInvoiceSession.h"
 #include "Domain/Accounts/Interfaces/IAccountManager.h"
 
@@ -42,6 +43,8 @@ class ApiClient : public QObject {
     void resend_verification(const QString& email);
     void verification_request(const QString& path, const QJsonObject& payload, bool resend);
     void get_business_list();
+    void request_business_access(Application::Business::BusinessAccessAction action, const QString& business_id,
+                                 const QString& value);
     void save_invoice_settings(const QJsonObject& settings);
     void get_stock_list();
     void change_password(const QString& current_password, const QString& new_password);
@@ -82,6 +85,9 @@ class ApiClient : public QObject {
     void invoice_settings_failed(const QString& message);
     void invoice_number_assigned(const QString& number);
     void business_list_received(const QJsonDocument& list);
+    void business_access_lost(const QString& business_id);
+    void business_access_finished(Application::Business::BusinessAccessAction action, const QString& business_id,
+                                  const QJsonDocument& result, const QString& error);
     void stock_list_received(const QJsonDocument& list);
     void invoice_started();
     void invoice_failed(const QString& message);
@@ -159,6 +165,7 @@ class ApiClient : public QObject {
     quint64 business_items_generation_ = 0;
     quint64 session_generation_ = 0;
     quint64 account_plan_generation_ = 0;
+    quint64 business_access_generation_ = 0;
     void post_resource(const QString& resource,
                        const QJsonDocument& data,
                        const QJsonDocument& invoice_item = {},
