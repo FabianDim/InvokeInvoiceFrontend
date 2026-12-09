@@ -44,6 +44,7 @@ class ApiClient : public QObject {
     void get_business_list();
     void save_invoice_settings(const QJsonObject& settings);
     void get_stock_list();
+    void logout_all_sessions();
     void change_password(const QString& current_password, const QString& new_password);
     void delete_record(const QString& resource, const QJsonObject& data, quint64 request_id);
     void update_record(const QString& resource, const QJsonObject& data, quint64 request_id);
@@ -62,6 +63,8 @@ class ApiClient : public QObject {
     void demo_ended(const QString& message);
     void account_plan_received(const QString& plan);
     void password_changed();
+    void all_sessions_logged_out();
+    void logout_all_sessions_failed(const QString& message);
     void password_change_failed(const QString& message);
     void record_deleted(quint64 request_id);
     void record_delete_failed(const QString& message, quint64 request_id);
@@ -107,6 +110,7 @@ class ApiClient : public QObject {
     void invoice_stock_save_failed(const QString& message, quint64 request_id);
 
   private:
+    void clear_session_state(bool revoke_credentials);
     QString remember_store_key() const;
     void write_remembered_session(const QByteArray& credential, const QDateTime& expiry);
     void clear_remembered_storage();
