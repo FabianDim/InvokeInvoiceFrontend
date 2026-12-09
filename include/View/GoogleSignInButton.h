@@ -21,10 +21,9 @@ inline void set_google_button(QPushButton* button, bool pending,
         if (asset.isNull()) { button->setText(accessible_label); return; }
         button->setIcon(QIcon(asset));
         button->setIconSize(QSize(180, 40));
-        button->setMinimumHeight(44);
         button->setText({});
         button->setStyleSheet(QStringLiteral(
-            "QPushButton { background: transparent; border: 1px solid transparent; padding: 0px; }"
+            "QPushButton { min-height: 40px; max-height: 40px; background: transparent; border: 1px solid transparent; padding: 0px; }"
             "QPushButton:focus { border-color: #747775; }"));
     }
 }
