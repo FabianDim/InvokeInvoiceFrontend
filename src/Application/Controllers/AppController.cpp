@@ -163,6 +163,15 @@ AppController::AppController(App::Views::MainWindow* main,
                      this, &AppController::page_navigation);
     QObject::connect(main_->default_invoice_settings_page(), &App::Views::DefaultInvoiceSettings::navigate_to,
                      this, &AppController::page_navigation);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::logout_all_sessions_requested,
+            api_, &Infrastructure::Http::ApiClient::logout_all_sessions);
+    connect(api_, &Infrastructure::Http::ApiClient::logout_all_sessions_failed,
+            main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
+    connect(api_, &Infrastructure::Http::ApiClient::all_sessions_logged_out, this, [this, clear_session_views] {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status(tr("Signed out on all devices."));
+    });
     connect(main_->account_settings_page(), &App::Views::ManagementForm::password_change_requested, api_, &Infrastructure::Http::ApiClient::change_password);
     connect(api_, &Infrastructure::Http::ApiClient::password_change_failed, main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
     connect(api_, &Infrastructure::Http::ApiClient::password_changed, this, [this, clear_session_views]() {

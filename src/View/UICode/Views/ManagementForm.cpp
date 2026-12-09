@@ -3,6 +3,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -223,6 +224,33 @@ ManagementForm::ManagementForm(const QString& title,
     status_label_->setWordWrap(true);
     status_label_->setAlignment(Qt::AlignLeft);
     layout->addWidget(status_label_);
+    if (resource_ == "account") {
+        layout->addSpacing(20);
+        layout->addWidget(UiStyle::label(tr("Account security"), content, "subtitle"));
+        auto* note = UiStyle::label(tr("Sign out everywhere, including here. You’ll need your password to sign in again on each device."), content, "subtitle");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        logout_all_ = new QPushButton(tr("Sign out on all devices"), content);
+        logout_all_->setObjectName("account_logout_all");
+        UiStyle::button(logout_all_);
+        layout->addWidget(logout_all_, 0, Qt::AlignLeft);
+        connect(logout_all_, &QPushButton::clicked, this, [this] {
+            if (saving_) return;
+            QMessageBox confirmation(QMessageBox::Warning, tr("Sign out on all devices?"),
+                tr("This signs you out here and on every other device, including devices that remember your sign-in."),
+                QMessageBox::Cancel, this);
+            confirmation.setObjectName("account_logout_all_confirmation");
+            auto* confirm = confirmation.addButton(tr("Sign out on all devices"), QMessageBox::DestructiveRole);
+            confirm->setObjectName("account_logout_all_accept");
+            confirmation.setDefaultButton(QMessageBox::Cancel);
+            confirmation.setEscapeButton(QMessageBox::Cancel);
+            confirmation.exec();
+            if (confirmation.clickedButton() != confirm) return;
+            set_saving(true);
+            set_status(tr("Signing out on all devices…"));
+            emit logout_all_sessions_requested();
+        });
+    }
     for (auto* input : inputs_)
         connect(input, &QLineEdit::textChanged, this, [this]() { if (!saving_) set_status(""); });
 
@@ -476,6 +504,7 @@ void ManagementForm::set_status(const QString& message) {
 
 void App::Views::ManagementForm::set_offline(bool offline) {
     set_saving(false);
+    if (logout_all_) logout_all_->setVisible(!offline);
     if (customer_form_) customer_form_->set_values({});
     if (client_preferences_) {
         if (auto* picker = client_preferences_->findChild<QComboBox*>("client_invoice_currency"))
