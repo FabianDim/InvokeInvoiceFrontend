@@ -2,6 +2,7 @@
 #include "Application/Controllers/AppController.h"
 #include "Infrastructure/Http/ApiClient.h"
 #include "View/MainWindow.h"
+#include "View/UICode/Views/Dashboard.h"
 #include <QHttpServer>
 #include <QJsonArray>
 #include <QLineEdit>
@@ -23,23 +24,25 @@ using Status = QHttpServerResponder::StatusCode;
 struct Server {
     QHttpServer http;
     QTcpServer* tcp = new QTcpServer(&http);
+    bool google_account = false;
     bool member = false;
     bool offer = false;
     bool revoked = false;
     bool invited = false;
     bool suspended = false;
     int limit = 5;
+    QString account_plan = QStringLiteral("basic");
     int other_business_seats = 0;
     QList<QByteArray> authorizations;
     QList<QJsonObject> create_requests, remove_requests, accept_requests;
     QString requested_business;
 
     bool start() {
-        http.route("/auth/login", Method::Post, [] {
+        http.route("/auth/login", Method::Post, [this] {
             return QHttpServerResponse(QJsonObject{{"ok", true}, {"token", "access-fixture-session"},
-                {"user", QJsonObject{{"_id", "65c000000000000000000001"}, {"email", "test@example.invalid"}}}});
+                {"user", QJsonObject{{"_id", "65c000000000000000000001"}, {"email", "test@example.invalid"}, {"googleAccount", google_account}}}});
         });
-        http.route("/account/plan", Method::Get, [] { return QHttpServerResponse(QJsonObject{{"plan", "basic"}}); });
+        http.route("/account/plan", Method::Get, [this] { return QHttpServerResponse(QJsonObject{{"plan", account_plan}}); });
         http.route("/business/list", Method::Get, [this] {
             if (offer || revoked) return QHttpServerResponse(QJsonObject{});
             return QHttpServerResponse(QJsonObject{{business, QJsonObject{
@@ -112,7 +115,7 @@ class BusinessAccessTests : public QObject {
         QVERIFY(manage);
         QVERIFY(!manage->isVisible());
         app.api.do_login("test@example.invalid", "Synthetic-password", false);
-        QTRY_VERIFY(manage->isVisible());
+        QTRY_VERIFY(manage->isVisible() && manage->isEnabled());
         QTest::mouseClick(manage, Qt::LeftButton);
         auto* dialog = app.window.findChild<QDialog*>("manage_business_access_dialog");
         auto* summary = dialog->findChild<QLabel*>("business_access_summary");
@@ -160,6 +163,49 @@ class BusinessAccessTests : public QObject {
         QTRY_VERIFY(summary->text().startsWith("4 of 1000"));
     }
 
+    void freeOwnerSeesWhyInvitesAreUnavailableButCanReviewAccess() {
+        Server server;
+        server.account_plan = QStringLiteral("free");
+        server.limit = 0;
+        server.invited = true;
+        server.suspended = true;
+        QVERIFY(server.start());
+        AppFixture app(server.url());
+        auto* manage = app.window.findChild<QPushButton*>("manage_business_access_button");
+        auto* hint = app.window.findChild<QLabel*>("manage_business_access_hint");
+        QVERIFY(manage && hint);
+        app.api.do_login("test@example.invalid", "Synthetic-password", false);
+        QTRY_VERIFY(manage->isVisible() && manage->isEnabled());
+        QTRY_VERIFY(hint->isVisible() && hint->text().contains("Free plan"));
+        QTest::mouseClick(manage, Qt::LeftButton);
+        auto* dialog = app.window.findChild<QDialog*>("manage_business_access_dialog");
+        auto* summary = dialog->findChild<QLabel*>("business_access_summary");
+        auto* invite = dialog->findChild<QPushButton*>("business_invite_send");
+        auto* rows = dialog->findChild<QTableWidget*>("business_access_rows");
+        QTRY_VERIFY(summary->text().contains("doesn’t include adding people"));
+        QVERIFY(!invite->isEnabled());
+        rows->selectRow(0);
+        QVERIFY(dialog->findChild<QPushButton*>("business_access_row_action")->isEnabled());
+    }
+
+    void googleAccountGetsWebsitePasswordHintOnFreePlan() {
+        Server server;
+        server.account_plan = QStringLiteral("free");
+        server.google_account = true;
+        QVERIFY(server.start());
+        AppFixture app(server.url());
+        auto* dashboard = app.window.dashboard_page();
+        auto* banner = dashboard->findChild<QLabel*>("subscription_banner_text");
+        auto* compare = dashboard->findChild<QPushButton*>("compare_plans_button");
+        QVERIFY(banner && compare);
+        app.api.do_login("test@example.invalid", "Synthetic-password", false);
+        QTRY_VERIFY(banner->isVisible());
+        QTRY_VERIFY(banner->text().contains("website password in Account settings"));
+        QVERIFY(compare->isEnabled());
+        app.api.clear_session();
+        QVERIFY(!banner->text().contains("website password"));
+    }
+
     void recipientAcceptsAndLosesRevokedAccess() {
         Server server;
         server.offer = true;
@@ -169,8 +215,11 @@ class BusinessAccessTests : public QObject {
         auto* manage = app.window.findChild<QPushButton*>("manage_business_access_button");
         auto* settings = app.window.findChild<QPushButton*>("default_invoice_settings_button");
         app.api.do_login("test@example.invalid", "Synthetic-password", false);
-        QTRY_VERIFY(invitations->isVisible());
-        QVERIFY(!manage->isVisible());
+        QTRY_VERIFY(invitations->isVisible() && invitations->isEnabled());
+        QVERIFY(manage->isVisible());
+        QVERIFY(!manage->isEnabled());
+        QVERIFY(settings->isVisible());
+        QVERIFY(!settings->isEnabled());
         QTest::mouseClick(invitations, Qt::LeftButton);
         auto* dialog = app.window.findChild<QDialog*>("business_invitations_dialog");
         auto* rows = dialog->findChild<QTableWidget*>("business_access_rows");
@@ -183,15 +232,18 @@ class BusinessAccessTests : public QObject {
         QTRY_COMPARE(server.accept_requests.size(), 1);
         QCOMPARE(server.accept_requests.first().value("InvitationID").toString(), invitation);
         QTRY_VERIFY(app.window.dashboard_page()->has_business());
-        QVERIFY(!manage->isVisible());
-        QVERIFY(!settings->isVisible());
+        QVERIFY(manage->isVisible());
+        QVERIFY(!manage->isEnabled());
+        QVERIFY(settings->isVisible());
+        QVERIFY(!settings->isEnabled());
         dialog->close();
 
         server.revoked = true;
         QTest::mouseClick(app.window.findChild<QPushButton*>("browse_items_button"), Qt::LeftButton);
         QTRY_VERIFY(!app.window.dashboard_page()->has_business());
         QVERIFY(app.window.dashboard_page()->isVisible());
-        QVERIFY(!manage->isVisible());
+        QVERIFY(manage->isVisible());
+        QVERIFY(!manage->isEnabled());
     }
 };
 

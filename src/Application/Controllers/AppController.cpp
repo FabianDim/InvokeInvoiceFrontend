@@ -18,6 +18,7 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(main_, &App::Views::MainWindow::history_page_requested, this, &AppController::page_navigation);
     connect(main_->dashboard_page(), &App::Views::Dashboard::account_plan_requested, api_, &Infrastructure::Http::ApiClient::get_account_plan);
     connect(api_, &Infrastructure::Http::ApiClient::account_plan_received, main_->dashboard_page(), &App::Views::Dashboard::set_account_plan);
+    connect(api_, &Infrastructure::Http::ApiClient::google_account_changed, main_->dashboard_page(), &App::Views::Dashboard::set_google_account);
     connect(api_, &Infrastructure::Http::ApiClient::business_created, main_->dashboard_page(), &App::Views::Dashboard::select_after_loading);
     connect(api_, &Infrastructure::Http::ApiClient::business_list_loading, this, [this]() { main_->dashboard_page()->set_loading(true); });
     connect(api_, &Infrastructure::Http::ApiClient::business_list_failed, main_->dashboard_page(), &App::Views::Dashboard::set_error);
