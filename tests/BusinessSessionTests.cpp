@@ -2847,6 +2847,9 @@ class BusinessSessionTests : public QObject {
         QTRY_COMPARE(window.items_page()->findChild<QTableWidget*>("client_records")->rowCount(), 1);
         controller.page_navigation(Page::NewInvoice);
         auto* page = window.new_invoice_page();
+        auto* title = page->findChild<QLabel*>("new_invoice_title");
+        QVERIFY(title);
+        QCOMPARE(title->text(), QStringLiteral("New Invoice from Alpha Plumbing"));
         auto* clients = page->findChild<QComboBox*>("invoice_client");
         auto* next = page->findChild<QPushButton*>("invoice_next");
         QTRY_COMPARE(clients->count(), 2);
@@ -2868,18 +2871,49 @@ class BusinessSessionTests : public QObject {
         QTRY_COMPARE(window.findChild<QStackedWidget*>()->currentWidget(), window.new_invoice_stock_page());
         controller.page_navigation(Page::Dashboard);
         businesses->setCurrentIndex(2);
+        QCOMPARE(title->text(), QStringLiteral("New Invoice from Beta Electrical"));
         QCOMPARE(clients->count(), 1);
         QVERIFY(!next->isEnabled());
         QVERIFY(page->findChild<QLabel*>("invoice_client_details")->text().isEmpty());
         page->populate_clients(business_items("65a000000000000000000001"));
+        QCOMPARE(title->text(), QStringLiteral("New Invoice from Beta Electrical"));
         QCOMPARE(clients->count(), 1);
         controller.page_navigation(Page::NewInvoice);
         QTRY_COMPARE(clients->count(), 2);
         QCOMPARE(server.items_businesses.last(), "65a000000000000000000002");
         clients->setCurrentIndex(1);
         emit window.logged_out();
+        QCOMPARE(title->text(), QStringLiteral("New Invoice"));
         QVERIFY(!next->isEnabled());
         QCOMPARE(clients->count(), 1);
+    }
+
+    void new_invoice_title_resets_and_uses_demo_business() {
+        RecordingServer server;
+        QVERIFY(server.start());
+        TestAccountManager account;
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        auto* dashboard = window.dashboard_page();
+        auto* title = window.new_invoice_page()->findChild<QLabel*>("new_invoice_title");
+        QVERIFY(title);
+        QCOMPARE(title->text(), QStringLiteral("New Invoice"));
+        dashboard->populate_business_list(business_list());
+        dashboard->findChild<QComboBox*>("business_selector")->setCurrentIndex(1);
+        QCOMPARE(title->text(), QStringLiteral("New Invoice from Alpha Plumbing"));
+
+        controller.start_offline();
+        QTRY_VERIFY(api.demo_ready());
+        QCOMPARE(title->text(), QStringLiteral("New Invoice"));
+        api.save_resource("business", QJsonDocument(QJsonObject{{"Business name", "Demo & <Co>"}}));
+        QTRY_VERIFY(dashboard->has_business());
+        controller.page_navigation(Page::NewInvoice);
+        QCOMPARE(window.findChild<QStackedWidget*>()->currentWidget(), window.new_invoice_page());
+        QCOMPARE(title->textFormat(), Qt::PlainText);
+        QCOMPARE(title->text(), QStringLiteral("New Invoice from Demo & <Co>"));
+        controller.exit_offline();
+        QCOMPARE(title->text(), QStringLiteral("New Invoice"));
     }
 
     void invoice_clients_empty_error_and_refresh_states() {
