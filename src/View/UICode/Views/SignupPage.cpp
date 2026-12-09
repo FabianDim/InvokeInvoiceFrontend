@@ -7,6 +7,7 @@
 #include <QVBoxLayout>
 #include <QRegularExpressionValidator>
 #include "View/UiStyle.h"
+#include "View/GoogleSignInButton.h"
 
 namespace App::Views {
 SignupPage::SignupPage(QWidget* parent) : QWidget(parent) {
@@ -72,6 +73,10 @@ void SignupPage::create_page_layout() {
     google_button_ = new QPushButton(tr("Sign up with Google"), signup_actions_);
     google_button_->setObjectName("google_signup_button");
     UiStyle::button(google_button_);
+    auto* google_hint = UiStyle::label(tr("Or create a new Invoke account using Google."), signup_actions_, "subtitle");
+    google_hint->setWordWrap(true);
+    buttons->addWidget(google_hint);
+    set_google_button(google_button_, false, tr("Sign up with Google"), tr("Cancel Google sign-up"));
     buttons->addWidget(google_button_);
     connect(google_button_, &QPushButton::clicked, this, &SignupPage::google_requested);
     layout->addWidget(signup_actions_);
@@ -211,7 +216,7 @@ void SignupPage::set_status(const QString& message) {
 }
 void SignupPage::set_google_status(bool pending, const QString& message) {
     google_pending_ = pending;
-    google_button_->setText(pending ? tr("Cancel Google sign-up") : tr("Sign up with Google"));
+    set_google_button(google_button_, pending, tr("Sign up with Google"), tr("Cancel Google sign-up"));
     set_status(message);
 }
 

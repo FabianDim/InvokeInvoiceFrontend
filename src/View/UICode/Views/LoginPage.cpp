@@ -11,6 +11,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include "View/UiStyle.h"
+#include "View/GoogleSignInButton.h"
 using namespace App::Views;
 
 LoginPage::LoginPage(QWidget* parent) : QWidget(parent) {
@@ -93,6 +94,7 @@ void LoginPage::createPageLayout() {
     google_button_ = new QPushButton(tr("Sign in with Google"), button_layout_);
     google_button_->setObjectName("google_login_button");
     UiStyle::button(google_button_);
+    set_google_button(google_button_, false, tr("Sign in with Google"), tr("Cancel Google sign-in"));
     button_container->addWidget(google_button_);
     connect(google_button_, &QPushButton::clicked, this, [this] {
         emit google_requested(remember_me_->isChecked());
@@ -159,7 +161,7 @@ void LoginPage::set_status(const QString& message) {
 
 void LoginPage::set_google_status(bool pending, const QString& message) {
     set_status(message);
-    google_button_->setText(pending ? tr("Cancel Google sign-in") : tr("Sign in with Google"));
+    set_google_button(google_button_, pending, tr("Sign in with Google"), tr("Cancel Google sign-in"));
     login_button_->setEnabled(!pending);
 }
 
