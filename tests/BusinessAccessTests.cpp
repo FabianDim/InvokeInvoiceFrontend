@@ -2,7 +2,6 @@
 #include "Application/Controllers/AppController.h"
 #include "Infrastructure/Http/ApiClient.h"
 #include "View/MainWindow.h"
-#include "View/UICode/Views/Dashboard.h"
 #include <QHttpServer>
 #include <QJsonArray>
 #include <QLineEdit>
@@ -185,27 +184,6 @@ class BusinessAccessTests : public QObject {
         QVERIFY(!invite->isEnabled());
         rows->selectRow(0);
         QVERIFY(dialog->findChild<QPushButton*>("business_access_row_action")->isEnabled());
-    }
-
-    void googleAccountGetsWebsitePasswordHintOnFreePlan() {
-        Server server;
-        server.account_plan = QStringLiteral("free");
-        QVERIFY(server.start());
-        AppFixture app(server.url());
-        auto* dashboard = app.window.dashboard_page();
-        auto* banner = dashboard->findChild<QLabel*>("subscription_banner_text");
-        auto* compare = dashboard->findChild<QPushButton*>("compare_plans_button");
-        QVERIFY(banner && compare);
-        app.api.do_login("test@example.invalid", "Synthetic-password", false);
-        QTRY_VERIFY(banner->isVisible());
-        QVERIFY(!banner->text().contains("website password"));
-        dashboard->set_google_account(true);
-        QVERIFY(banner->text().contains("website password in Account settings"));
-        QVERIFY(compare->isEnabled());
-        dashboard->set_logged_in(false);
-        dashboard->set_logged_in(true);
-        dashboard->set_account_plan("free");
-        QVERIFY(!banner->text().contains("website password"));
     }
 
     void recipientAcceptsAndLosesRevokedAccess() {

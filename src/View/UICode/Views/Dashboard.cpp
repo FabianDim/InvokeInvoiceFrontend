@@ -35,7 +35,6 @@ void App::Views::Dashboard::create_page_layout() {
   auto *text = UiStyle::label(
       "You are currently on the free plan. There is more room when you need it.",
       banner_card, "planAnnouncement");
-  subscription_banner_text_ = text;
   text->setObjectName("subscription_banner_text");
   text->setWordWrap(true);
   auto text_policy = text->sizePolicy();
@@ -238,10 +237,8 @@ void Dashboard::button_connections() {
 void Dashboard::set_offline(bool offline) {
   offline_ = offline;
   if (offline) reset_access_dialogs(true);
-  if (offline) {
+  if (offline)
     free_plan_ = false;
-    google_account_ = false;
-  }
   update_access_controls();
   update_subscription_banner();
   account_button->setVisible(!offline);
@@ -266,7 +263,6 @@ void Dashboard::set_logged_in(bool logged_in) {
   logged_in_ = logged_in;
   if (!logged_in) {
     free_plan_ = false;
-    google_account_ = false;
     banner_dismissed_ = false;
     reset_access_dialogs(true);
   }
@@ -280,15 +276,7 @@ void Dashboard::set_account_plan(const QString &plan) {
   update_subscription_banner();
 }
 
-void Dashboard::set_google_account(bool google_account) {
-  google_account_ = google_account;
-  update_subscription_banner();
-}
-
 void Dashboard::update_subscription_banner() {
-  subscription_banner_text_->setText(google_account_
-      ? tr("You’re on the Free plan. For website billing, set a website password in Account settings if you haven’t already.")
-      : tr("You are currently on the free plan. There is more room when you need it."));
   subscription_banner_->setVisible(logged_in_ && !offline_ && free_plan_ &&
                                    !banner_dismissed_);
 }

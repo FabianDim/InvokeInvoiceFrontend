@@ -28,7 +28,6 @@ class Dashboard : public QWidget {
 
   public slots:
     void set_account_plan(const QString& plan);
-    void set_google_account(bool google_account);
     void business_access_finished(Application::Business::BusinessAccessAction action, const QString& business_id,
                                   const QJsonDocument& result, const QString& error);
     void select_after_loading(const QString& id) { pending_business_id_ = id; }
@@ -38,9 +37,7 @@ class Dashboard : public QWidget {
 
   private:
     QWidget* subscription_banner_ = nullptr;
-    QLabel* subscription_banner_text_ = nullptr;
     bool free_plan_ = false;
-    bool google_account_ = false;
     bool banner_dismissed_ = false;
     void update_subscription_banner();
     QString pending_business_id_;
