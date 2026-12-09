@@ -194,6 +194,17 @@ AppController::AppController(App::Views::MainWindow* main,
     });
     connect(main_->account_settings_page(), &App::Views::ManagementForm::password_change_requested, api_, &Infrastructure::Http::ApiClient::change_password);
     connect(api_, &Infrastructure::Http::ApiClient::password_change_failed, main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::google_website_password_requested,
+            api_, &Infrastructure::Http::ApiClient::set_website_password_with_google);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::google_website_password_cancelled,
+            api_, &Infrastructure::Http::ApiClient::cancel_google_auth);
+    connect(api_, &Infrastructure::Http::ApiClient::google_website_password_status,
+            main_->account_settings_page(), &App::Views::ManagementForm::set_google_password_status);
+    connect(api_, &Infrastructure::Http::ApiClient::google_website_password_set, this, [this, clear_session_views] {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status(tr("Website password saved. Sign in again with Google or your email and new password."));
+    });
     connect(api_, &Infrastructure::Http::ApiClient::password_changed, this, [this, clear_session_views]() {
         clear_session_views();
         page_navigation(Page::Login);
@@ -358,7 +369,8 @@ void AppController::page_navigation(Page page) {
         main_->show_page(main_->dashboard_page());
         return;
     }
-    if (api_->google_auth_pending() && page != (api_->google_auth_is_signup() ? Page::Signup : Page::Login))
+    if (api_->google_auth_pending() && page != (api_->google_auth_is_website_password() ? Page::AccountSettings
+        : api_->google_auth_is_signup() ? Page::Signup : Page::Login))
         api_->cancel_google_auth();
     switch (page) {
     case Page::Landing:
@@ -414,6 +426,7 @@ void AppController::page_navigation(Page page) {
         main_->show_page(main_->stock_settings_page());
         break;
     case Page::AccountSettings:
+        main_->account_settings_page()->set_google_account(api_->is_google_account());
         main_->show_page(main_->account_settings_page());
         break;
     case Page::DefaultInvoiceSettings:

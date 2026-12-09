@@ -1,4 +1,8 @@
 #include "Infrastructure/Http/GoogleDesktopFlow.h"
+#include "View/UICode/Views/ManagementForm.h"
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalSpy>
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QHostAddress>
@@ -55,6 +59,33 @@ private slots:
         const auto digest = QCryptographicHash::hash(request.value("verifier").toString().toLatin1(),
             QCryptographicHash::Sha256).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
         QCOMPARE(QString::fromLatin1(digest), start.queryItemValue("code_challenge"));
+    }
+    void google_account_settings_uses_google_for_website_password() {
+        App::Views::ManagementForm view("Account settings", "account",
+            {"First name", "Last name", "Email", "Current password", "New password", "Confirm password"});
+        view.show();
+        view.set_google_account(true);
+        auto* save = view.findChild<QPushButton*>("register_button_");
+        QVERIFY(save);
+        QCOMPARE(save->text(), QStringLiteral("Set website password with Google"));
+        auto* cancel = view.findChild<QPushButton*>("cancel_google_website_password");
+        QVERIFY(cancel && cancel->isHidden());
+        for (auto* field : view.findChildren<QLineEdit*>()) {
+            if (field->placeholderText() == "Current password") QVERIFY(field->isHidden());
+            if (field->placeholderText() == "New password" || field->placeholderText() == "Confirm password")
+                field->setText("SyntheticWebsite1!");
+        }
+        QSignalSpy google(&view, &App::Views::ManagementForm::google_website_password_requested);
+        QSignalSpy regular(&view, &App::Views::ManagementForm::password_change_requested);
+        save->click();
+        QCOMPARE(google.count(), 1);
+        QCOMPARE(regular.count(), 0);
+        view.set_google_password_status(true, true, "Confirm with Google in your browser.");
+        QVERIFY(cancel->isVisible() && cancel->isEnabled());
+        view.set_google_password_status(true, false, "Saving.");
+        QVERIFY(!cancel->isEnabled());
+        view.set_google_password_status(false, false, QString{});
+        QVERIFY(cancel->isHidden());
     }
     void stop_closes_loopback() {
         GoogleDesktopFlow flow(this, [](QJsonObject, QString) { QFAIL("Cancelled flow must not complete."); });

@@ -39,6 +39,9 @@ class ApiClient : public QObject {
     void export_saved_invoice(const QString& id, const QString& path);
     void restore_remembered_session();
     void do_google_auth(bool signup, bool remember);
+    void set_website_password_with_google(const QString& new_password);
+    bool is_google_account() const { return google_account_; }
+    bool google_auth_is_website_password() const { return google_website_password_; }
     void cancel_google_auth();
     bool google_auth_pending() const { return google_auth_pending_; }
     bool google_auth_is_signup() const { return google_auth_signup_; }
@@ -105,6 +108,9 @@ class ApiClient : public QObject {
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
     void google_auth_status(bool signup, bool pending, const QString& message);
+    void google_website_password_status(bool pending, bool can_cancel, const QString& message);
+    void google_website_password_set();
+    void google_account_changed(bool google_account);
     void remembered_session_expired();
     void remember_me_notice(const QString& message);
     void login_failed(const QString& message, bool credentials_rejected = false);
@@ -156,6 +162,10 @@ class ApiClient : public QObject {
     bool loginInProgress_ = false;
     bool google_auth_pending_ = false;
     bool google_auth_signup_ = false;
+    bool google_website_password_ = false;
+    bool google_website_password_saving_ = false;
+    bool google_account_ = false;
+    void start_google_auth(bool signup, bool remember, const QString& website_password);
     quint64 google_auth_generation_ = 0;
     GoogleDesktopFlow* google_flow_ = nullptr;
     void finish_google_auth(const QString& message);

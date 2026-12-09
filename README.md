@@ -174,3 +174,5 @@ method. Google sign-in requires the server to be configured; the desktop
 contains no Google secret.
 
 The Google sign-in button uses an unmodified [pre-approved Google branding asset](https://developers.google.com/identity/branding-guidelines#download-pre-approved-brand-icons).
+
+To use website billing with a Google-created account, open **Account settings**, enter a new password and confirmation, and select **Set website password with Google**. Confirm the same Google account in your browser. This keeps Google sign-in available and signs out all older sessions. Use your Invoke email and website password on the pricing page. To replace it, repeat the desktop Google confirmation rather than using email password reset.
