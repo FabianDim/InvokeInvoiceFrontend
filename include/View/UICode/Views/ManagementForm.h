@@ -15,6 +15,7 @@ class QLineEdit;
 class QLabel;
 class QComboBox;
 class QCheckBox;
+class QPushButton;
 
 namespace App::Views {
 class ManagementForm : public QWidget {
@@ -26,6 +27,7 @@ class ManagementForm : public QWidget {
     ManagementForm(const Domain::Records::RecordDefinition& definition, const QJsonObject& record, QWidget* parent = nullptr);
 
   signals:
+    void logout_all_sessions_requested();
     void password_change_requested(const QString& current_password, const QString& new_password);
     void navigate_to(Page page);
     void submit_resource(const QString& resource, const QJsonDocument& data);
@@ -59,6 +61,7 @@ class ManagementForm : public QWidget {
     QLineEdit* logo_path_ = nullptr;
     QByteArray logo_data_;
     QComboBox* country_ = nullptr;
+    QPushButton* logout_all_ = nullptr;
     QCheckBox* gst_registered_ = nullptr;
     InvoicePreferencesForm* invoice_preferences_ = nullptr;
     ClientPreferencesForm* client_preferences_ = nullptr;

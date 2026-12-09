@@ -27,10 +27,11 @@ void InvoiceDetailsInput::create_page_layout() {
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(16);
-    auto* title = UiStyle::label("New invoice", content, "title");
-    title->setAlignment(Qt::AlignLeft);
+    title_ = UiStyle::label({}, content, "title");
+    title_->setObjectName("new_invoice_title");
+    title_->setWordWrap(true);
     layout->addWidget(UiStyle::label("FROM YOUR BUSINESS TO THEIR INBOX", content, "eyebrow"));
-    layout->addWidget(title);
+    layout->addWidget(title_);
 
     auto* form = new QGridLayout;
     form->setContentsMargins(0, 0, 0, 0);
@@ -214,6 +215,8 @@ void InvoiceDetailsInput::business_selected(const QJsonObject& business) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "InvoiceDetailsInput.business_selected");
     filename_business_ = business;
     const auto id = business.value("_id").toString();
+    const auto name = business.value("BusinessName").toString().trimmed();
+    title_->setText(id.isEmpty() || name.isEmpty() ? tr("New Invoice") : tr("New Invoice from %1").arg(name));
     if (id != business_id_ || id.isEmpty()) {
         business_id_ = id;
         client_select_->clear();
