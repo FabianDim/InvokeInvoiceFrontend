@@ -55,5 +55,6 @@ class ItemsPage : public QWidget {
     QTableWidget* stock_table_;
     QPushButton* refresh_button_;
     QString business_id_;
+    bool can_edit_business_ = true;
 };
 } // namespace App::Views

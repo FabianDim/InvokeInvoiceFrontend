@@ -127,6 +127,9 @@ void ItemsPage::create_page_layout() {
 void ItemsPage::business_selected(const QJsonObject& business) {
     ::Infrastructure::Logging::Operation operation(::Infrastructure::Logging::ui(), "ItemsPage.business_selected");
     const auto id = business.value("_id").toString();
+    can_edit_business_ = business.value("AccessRole").toString() != "member";
+    if (!can_edit_business_ && record_editor_ && record_editor_->objectName() == "business_edit_dialog")
+        record_editor_->reject();
     business_label_->setText(id.isEmpty() ? "Choose a business on the home page."
                                         : business.value("BusinessName").toString("Business"));
     if (id != business_id_ || id.isEmpty()) {
@@ -227,7 +230,7 @@ void ItemsPage::update_edit_button() {
     edit_record_button_->setText(table == stock_table_ ? "Edit stock item" : table == clients_table_ ? "Edit customer" : "Edit business");
     const bool available = !business_id_.isEmpty() && refresh_button_->isEnabled() && !deleting_ &&
         table && !table->selectedItems().isEmpty();
-    edit_record_button_->setEnabled(available);
+    edit_record_button_->setEnabled(available && (table != business_table_ || can_edit_business_));
     if (delete_record_button_) {
         delete_record_button_->setVisible(table != business_table_);
         delete_record_button_->setText(table == stock_table_ ? "Delete stock item" : "Delete customer");
@@ -237,6 +240,7 @@ void ItemsPage::update_edit_button() {
 
 void ItemsPage::edit_record(QTableWidget* table, int row) {
     if (business_id_.isEmpty() || deleting_ || delete_confirmation_ || !refresh_button_->isEnabled() || !table->item(row, 0)) return;
+    if (table == business_table_ && !can_edit_business_) return;
     if (record_editor_) { record_editor_->raise(); return; }
     const auto record = table->item(row, 0)->data(Qt::UserRole + 1).toJsonObject();
     const QString resource = table == stock_table_ ? "stock" : table == clients_table_ ? "client" : "business";

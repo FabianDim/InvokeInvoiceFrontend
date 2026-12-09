@@ -161,6 +161,8 @@ insecure fallback disabled. Non-secret settings choose the keychain entry.
 No password or ordinary access token is persisted. On Linux a working
 system secret service is needed; otherwise sign-in is not remembered.
 
+See [Business invitations and access](business-access.md) for staff membership.
+
 ### Sign out on all devices
 
 `POST /auth/logout-all` requires an ordinary signed-in bearer and an empty
