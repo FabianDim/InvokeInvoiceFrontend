@@ -53,6 +53,7 @@ class Dashboard : public QWidget {
     BusinessAccessDialog* business_invitations_;
     QPushButton* manage_access_button_;
     QPushButton* invitations_button_;
+    QLabel* manage_access_hint_;
     QString access_business_id_;
     QComboBox* business_select_;
     QLabel* loading_label_;
