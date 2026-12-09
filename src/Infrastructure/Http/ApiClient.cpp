@@ -6,6 +6,7 @@
 #include "Domain/Invoices/InvoiceFilename.h"
 #include "Infrastructure/Logging/HttpLogging.h"
 #include "Infrastructure/Http/ApiClient.h"
+#include "Infrastructure/Http/GoogleDesktopFlow.h"
 #include "Domain/Accounts/User.h"
 #include "Domain/Stock/StockShortage.h"
 #include <QJsonArray>
@@ -313,6 +314,7 @@ void ApiClient::set_offline(bool offline) {
 void ApiClient::clear_session() { clear_session_state(true); }
 
 void ApiClient::clear_session_state(bool revoke_credentials) {
+    cancel_google_auth();
     const auto old_demo = demo_token_;
     demo_token_.clear(); demo_id_.clear(); demo_created_.clear(); demo_expires_.clear();
     demo_deadline_ = QDeadlineTimer(0); demo_lease_ = QDeadlineTimer(0);
@@ -1269,6 +1271,93 @@ void ApiClient::accept_authenticated_identity(const QByteArray& token, const QJs
     user->setLastName(identity.value("lastName").toString().toStdString());
     if (account_manager_) account_manager_->set_authenticated_user(std::move(user));
     emit login_succeeded();
+}
+
+void ApiClient::finish_google_auth(const QString& message) {
+    if (!google_auth_pending_) return;
+    if (google_flow_) {
+        google_flow_->stop();
+        google_flow_->deleteLater();
+        google_flow_ = nullptr;
+    }
+    ++google_auth_generation_;
+    google_auth_pending_ = false;
+    loginInProgress_ = false;
+    emit google_auth_status(google_auth_signup_, false, message);
+}
+
+void ApiClient::cancel_google_auth() { finish_google_auth({}); }
+
+void ApiClient::exchange_google_code(const QJsonObject& payload, bool remember) {
+    const auto generation = google_auth_generation_;
+    auto url = baseUrl_; url.setPath("/auth/google"); url.setQuery(QString{}); url.setFragment(QString{});
+    auto request = make_request(url);
+    request.setTransferTimeout(17000);
+    auto* reply = networkManager_->post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, remember] {
+        reply->deleteLater();
+        if (!google_auth_pending_ || generation != google_auth_generation_) return;
+        const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto identity = response.value("user").toObject();
+        const auto token = response.value("token").toString().toLatin1();
+        if (reply->error() != QNetworkReply::NoError || !response.value("ok").toBool() ||
+            token.isEmpty() || identity.value("_id").toString().isEmpty()) {
+            const auto error = response.value("error").toString();
+            finish_google_auth(error.isEmpty() ? tr("Could not complete Google sign-in. Please try again.") : error);
+            return;
+        }
+        finish_google_auth({});
+        accept_authenticated_identity(token, identity);
+        if (!remember) return;
+        const auto credential = response.value("rememberToken").toString().toLatin1();
+        const auto expiry = remember_date(response);
+        if (remembered_token_valid(credential) && expiry.isValid() && expiry > QDateTime::currentDateTimeUtc())
+            write_remembered_session(credential, expiry);
+        else emit remember_me_notice(tr("Signed in for this session. The server could not enable Remember Me."));
+    });
+}
+
+void ApiClient::do_google_auth(bool signup, bool remember) {
+    if (google_auth_pending_) { cancel_google_auth(); return; }
+    if (offline_ || loginInProgress_ || !session_token_.isEmpty()) return;
+    auto url = baseUrl_; url.setPath("/auth/google"); url.setQuery(QString{}); url.setFragment(QString{});
+    if (url.scheme() != "https" && !(url.scheme() == "http" && url.host() == "127.0.0.1")) {
+        emit google_auth_status(signup, false, tr("A secure connection is required to use Google sign-in."));
+        return;
+    }
+    clear_session();
+    google_auth_signup_ = signup;
+    google_auth_pending_ = true;
+    loginInProgress_ = true;
+    const auto generation = ++google_auth_generation_;
+    emit google_auth_status(signup, true, tr("Connecting to Google…"));
+    auto request = make_request(url);
+    request.setTransferTimeout(8000);
+    auto* reply = networkManager_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, signup, remember] {
+        reply->deleteLater();
+        if (!google_auth_pending_ || generation != google_auth_generation_) return;
+        const auto config = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || !config.value("enabled").toBool()) {
+            finish_google_auth(tr("Google sign-in is not available right now. You can still use email and password."));
+            return;
+        }
+        google_flow_ = new GoogleDesktopFlow(this,
+            [this, generation, signup, remember](QJsonObject payload, const QString& error) {
+                if (!google_auth_pending_ || generation != google_auth_generation_) return;
+                if (!error.isEmpty()) { finish_google_auth(error); return; }
+                emit google_auth_status(signup, true, tr("Finishing Google sign-in…"));
+                payload["createAccount"] = signup;
+                payload["remember"] = remember;
+                if (remember) payload["rememberVersion"] = 1;
+                exchange_google_code(payload, remember);
+            });
+        if (!google_flow_->start(config.value("clientId").toString())) {
+            finish_google_auth(tr("Could not open Google sign-in in your browser. Please try again."));
+            return;
+        }
+        emit google_auth_status(signup, true, tr("Complete Google sign-in in your browser, then return here."));
+    });
 }
 
 void Infrastructure::Http::ApiClient::do_login(const QString& email, const QString& password, bool remember) {

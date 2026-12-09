@@ -16,6 +16,7 @@
 #include "Domain/Accounts/Interfaces/IAccountManager.h"
 
 namespace Infrastructure::Http {
+class GoogleDesktopFlow;
 namespace ApiContract {
 inline constexpr auto client_version = InvoiceApi::version;
 }
@@ -37,6 +38,10 @@ class ApiClient : public QObject {
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
     void restore_remembered_session();
+    void do_google_auth(bool signup, bool remember);
+    void cancel_google_auth();
+    bool google_auth_pending() const { return google_auth_pending_; }
+    bool google_auth_is_signup() const { return google_auth_signup_; }
     void do_login(const QString& email, const QString& password, bool remember);
     void do_signup(const QJsonDocument& details);
     void verify_email(const QString& email, const QString& code);
@@ -99,6 +104,7 @@ class ApiClient : public QObject {
     void pdf_failed(const QString& message);
     void stock_shortage(const QJsonArray& items);
     void login_succeeded();
+    void google_auth_status(bool signup, bool pending, const QString& message);
     void remembered_session_expired();
     void remember_me_notice(const QString& message);
     void login_failed(const QString& message, bool credentials_rejected = false);
@@ -148,6 +154,12 @@ class ApiClient : public QObject {
     bool offline_ = false;
     Application::Invoices::OfflineInvoiceSession offline_session_;
     bool loginInProgress_ = false;
+    bool google_auth_pending_ = false;
+    bool google_auth_signup_ = false;
+    quint64 google_auth_generation_ = 0;
+    GoogleDesktopFlow* google_flow_ = nullptr;
+    void finish_google_auth(const QString& message);
+    void exchange_google_code(const QJsonObject& payload, bool remember);
     bool server_session_active_ = false;
     QPointer<QNetworkReply> login_reply_;
     QPointer<QNetworkReply> logout_reply_;

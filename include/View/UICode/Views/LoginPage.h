@@ -22,9 +22,11 @@ class LoginPage : public QWidget {
   public slots:
     void show_login_failure(const QString& message, bool credentials_rejected);
     void set_status(const QString& message);
+    void set_google_status(bool pending, const QString& message);
 
   signals:
     void offline_requested();
+    void google_requested(bool remember);
     void login_requested(const QString& email, const QString& password, bool remember);
     void navigate_to(Page page);
 
@@ -43,6 +45,7 @@ class LoginPage : public QWidget {
     QLineEdit* password_input_;
 
     QPushButton* login_button_;
+    QPushButton* google_button_;
     QLabel* status_label_;
     QPropertyAnimation* rejection_pulse_;
 };

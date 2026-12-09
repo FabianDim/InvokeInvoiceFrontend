@@ -162,3 +162,13 @@ is retained, and customers required by legacy invoices are protected. These feat
 require the matching backend deployment. FrontendSession and BusinessSession tests
 cover password validation, HTTP failures/retries, session clearing, deletion
 confirmation, demo isolation, history preservation and stale responses.
+
+### Google sign-in
+
+Select **Sign in with Google** for an Invoke account created with Google, or
+**Sign up with Google** to create a new one using a verified Gmail or Google
+Workspace address. Approve in your regular browser, then return to the app.
+Existing accounts created with an Invoke password continue to sign in with that
+password. The sign-in page's **Remember me** option works for either sign-in
+method. Google sign-in requires the server to be configured; the desktop
+contains no Google secret.

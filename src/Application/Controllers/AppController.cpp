@@ -73,6 +73,15 @@ AppController::AppController(App::Views::MainWindow* main,
         main_->landing_page(), &App::Views::LandingPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(
         main_->login_page(), &App::Views::LoginPage::login_requested, api_, &Infrastructure::Http::ApiClient::do_login);
+    connect(main_->login_page(), &App::Views::LoginPage::google_requested, api_,
+        [this](bool remember) { api_->do_google_auth(false, remember); });
+    connect(main_->signup_page(), &App::Views::SignupPage::google_requested, api_,
+        [this] { api_->do_google_auth(true, false); });
+    connect(api_, &Infrastructure::Http::ApiClient::google_auth_status, this,
+        [this](bool signup, bool pending, const QString& message) {
+            if (signup) main_->signup_page()->set_google_status(pending, message);
+            else main_->login_page()->set_google_status(pending, message);
+        });
     QObject::connect(main_->login_page(), &App::Views::LoginPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(main_->signup_page(), &App::Views::SignupPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(main_->landing_page(), &App::Views::LandingPage::navigate_to, this, [this](Page page) {
@@ -349,6 +358,8 @@ void AppController::page_navigation(Page page) {
         main_->show_page(main_->dashboard_page());
         return;
     }
+    if (api_->google_auth_pending() && page != (api_->google_auth_is_signup() ? Page::Signup : Page::Login))
+        api_->cancel_google_auth();
     switch (page) {
     case Page::Landing:
         main_->show_page(main_->landing_page());

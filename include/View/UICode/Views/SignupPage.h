@@ -18,12 +18,14 @@ class SignupPage : public QWidget {
     void restore_section(bool verification);
   public slots:
     void set_status(const QString& message);
+    void set_google_status(bool pending, const QString& message);
     void show_verification(const QString& email);
     void code_sent();
     void reset_form();
 
   signals:
     void section_changed();
+    void google_requested();
     void signup_requested(const QJsonDocument& details);
     void verification_requested(const QString& email, const QString& code);
     void resend_requested(const QString& email);
@@ -50,6 +52,8 @@ class SignupPage : public QWidget {
     QLineEdit* verification_email_;
     QLineEdit* code_input_;
     QPushButton* create_button_;
+    QPushButton* google_button_;
+    bool google_pending_ = false;
     QPushButton* verify_button_;
     QPushButton* resend_button_;
     QTimer* resend_timer_;

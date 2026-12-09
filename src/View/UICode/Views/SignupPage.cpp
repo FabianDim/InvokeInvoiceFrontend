@@ -69,6 +69,11 @@ void SignupPage::create_page_layout() {
     UiStyle::button(create, "primary");
     UiStyle::button(back);
     buttons->addWidget(create);
+    google_button_ = new QPushButton(tr("Sign up with Google"), signup_actions_);
+    google_button_->setObjectName("google_signup_button");
+    UiStyle::button(google_button_);
+    buttons->addWidget(google_button_);
+    connect(google_button_, &QPushButton::clicked, this, &SignupPage::google_requested);
     layout->addWidget(signup_actions_);
 
     auto* existing = new QPushButton("Verify an existing account", this);
@@ -76,6 +81,7 @@ void SignupPage::create_page_layout() {
     UiStyle::button(existing);
     buttons->addWidget(existing);
     connect(existing, &QPushButton::clicked, this, [this]() {
+        if (google_pending_) return;
         show_verification(email_input_->text().trimmed().toLower());
     });
     verification_form_ = new QWidget(content);
@@ -188,6 +194,7 @@ void SignupPage::submit_signup() {
     }
     set_status("Creating your account...");
     create_button_->setEnabled(false);
+    google_button_->setEnabled(false);
     emit signup_requested(
         QJsonDocument(QJsonObject{{"firstName", first}, {"lastName", last}, {"email", email}, {"password", password}}));
 }
@@ -195,12 +202,19 @@ void SignupPage::submit_signup() {
 void SignupPage::set_status(const QString& message) {
     verification_pending_ = false;
     verification_email_->setEnabled(true); code_input_->setEnabled(true);
-    create_button_->setEnabled(true);
+    create_button_->setEnabled(!google_pending_);
+    google_button_->setEnabled(true);
     verify_button_->setEnabled(true);
     resend_button_->setEnabled(resend_remaining_ == 0);
     UiStyle::message(status_label_, message);
     status_label_->setVisible(!message.isEmpty());
 }
+void SignupPage::set_google_status(bool pending, const QString& message) {
+    google_pending_ = pending;
+    google_button_->setText(pending ? tr("Cancel Google sign-up") : tr("Sign up with Google"));
+    set_status(message);
+}
+
 void SignupPage::show_verification(const QString& email) {
     eyebrow_label_->setText("EMAIL VERIFICATION");
     title_label_->setText("Verify your email");
