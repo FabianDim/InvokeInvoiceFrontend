@@ -187,7 +187,10 @@ void BusinessAccessDialog::fill_rows(const QJsonArray& rows, const QString& stat
         auto* item = new QTableWidgetItem(name);
         item->setData(Qt::UserRole, id);
         table_->setItem(index, 0, item);
-        if (manage_) table_->setItem(index, 1, new QTableWidgetItem(state));
+        if (manage_) {
+            const auto label = entry.value("Suspended").toBool() ? tr("Paused by plan") : state;
+            table_->setItem(index, 1, new QTableWidgetItem(label));
+        }
     }
 }
 

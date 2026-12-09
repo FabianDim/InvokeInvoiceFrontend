@@ -27,6 +27,7 @@ struct Server {
     bool offer = false;
     bool revoked = false;
     bool invited = false;
+    bool suspended = false;
     int limit = 5;
     int other_business_seats = 0;
     QList<QByteArray> authorizations;
@@ -55,7 +56,7 @@ struct Server {
             return QHttpServerResponse(QJsonObject{
                 {"limit", limit}, {"used", other_business_seats + int(invited)},
                 {"members", QJsonArray{}},
-                {"invitations", invited ? QJsonArray{QJsonObject{{"_id", invitation}, {"Email", email}}} : QJsonArray{}}});
+                {"invitations", invited ? QJsonArray{QJsonObject{{"_id", invitation}, {"Email", email}, {"Suspended", suspended}}} : QJsonArray{}}});
         });
         http.route("/business/access/invite", Method::Post, [this](const QHttpServerRequest& request) {
             authorizations.append(request.value("Authorization"));
@@ -136,6 +137,10 @@ class BusinessAccessTests : public QObject {
         QCOMPARE(rows->item(0, 1)->text(), QString("Pending"));
         QVERIFY(summary->text().startsWith("5 of 5"));
         QVERIFY(!input->isEnabled());
+
+        server.suspended = true;
+        QTest::mouseClick(dialog->findChild<QPushButton*>("business_access_refresh"), Qt::LeftButton);
+        QTRY_VERIFY(rows->rowCount() == 1 && rows->item(0, 1)->text() == "Paused by plan");
 
         rows->selectRow(0);
         auto* remove = dialog->findChild<QPushButton*>("business_access_row_action");
