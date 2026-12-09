@@ -35,6 +35,7 @@ void App::Views::Dashboard::create_page_layout() {
   auto *text = UiStyle::label(
       "You are currently on the free plan. There is more room when you need it.",
       banner_card, "planAnnouncement");
+  subscription_banner_text_ = text;
   text->setObjectName("subscription_banner_text");
   text->setWordWrap(true);
   auto text_policy = text->sizePolicy();
@@ -114,7 +115,6 @@ void App::Views::Dashboard::create_page_layout() {
       new QPushButton("Business invoice settings", content);
   default_invoice_settings_button->setObjectName(
       "default_invoice_settings_button");
-  default_invoice_settings_button->hide();
   items_button = new QPushButton("Browse business records", content);
   items_button->setObjectName("browse_items_button");
   invoices_button = new QPushButton("Browse invoices", content);
@@ -172,18 +172,25 @@ void App::Views::Dashboard::create_page_layout() {
     UiStyle::button(button, "secondary", true);
   layout->addWidget(manage_access_button_, 7, 0);
   layout->addWidget(invitations_button_, 7, 1);
+  manage_access_hint_ = UiStyle::label({}, content, "cardDetail");
+  manage_access_hint_->setObjectName("manage_business_access_hint");
+  manage_access_hint_->setWordWrap(true);
+  auto hint_policy = manage_access_hint_->sizePolicy();
+  hint_policy.setHorizontalPolicy(QSizePolicy::Ignored);
+  manage_access_hint_->setSizePolicy(hint_policy);
+  layout->addWidget(manage_access_hint_, 8, 0);
   manage_access_ = new BusinessAccessDialog(true, this);
   business_invitations_ = new BusinessAccessDialog(false, this);
   loading_label_ = UiStyle::label("", content, "status");
   loading_label_->setObjectName("business_loading_status");
   loading_label_->setWordWrap(true);
-  layout->addWidget(loading_label_, 8, 0, 1, 2);
+  layout->addWidget(loading_label_, 9, 0, 1, 2);
   retry_businesses_button_ =
       new QPushButton("Retry loading businesses", content);
   UiStyle::button(retry_businesses_button_, "secondary", true);
   retry_businesses_button_->setObjectName("retry_businesses_button");
   retry_businesses_button_->hide();
-  layout->addWidget(retry_businesses_button_, 9, 0);
+  layout->addWidget(retry_businesses_button_, 10, 0);
   connect(retry_businesses_button_, &QPushButton::clicked, this,
           &Dashboard::retry_businesses);
 
@@ -231,11 +238,12 @@ void Dashboard::button_connections() {
 void Dashboard::set_offline(bool offline) {
   offline_ = offline;
   if (offline) reset_access_dialogs(true);
-  update_access_controls();
-  if (offline)
+  if (offline) {
     free_plan_ = false;
+    google_account_ = false;
+  }
+  update_access_controls();
   update_subscription_banner();
-  default_invoice_settings_button->setVisible(has_business() && !active_business_is_member());
   account_button->setVisible(!offline);
   findChild<QFrame *>("account_action_card")->setVisible(!offline);
   business_button->setText(offline ? "Create demo business"
@@ -258,20 +266,29 @@ void Dashboard::set_logged_in(bool logged_in) {
   logged_in_ = logged_in;
   if (!logged_in) {
     free_plan_ = false;
+    google_account_ = false;
     banner_dismissed_ = false;
     reset_access_dialogs(true);
   }
   update_access_controls();
   update_subscription_banner();
-  default_invoice_settings_button->setVisible(has_business() && !active_business_is_member());
 }
 
 void Dashboard::set_account_plan(const QString &plan) {
   free_plan_ = plan == "free";
+  update_access_controls();
+  update_subscription_banner();
+}
+
+void Dashboard::set_google_account(bool google_account) {
+  google_account_ = google_account;
   update_subscription_banner();
 }
 
 void Dashboard::update_subscription_banner() {
+  subscription_banner_text_->setText(google_account_
+      ? tr("You’re on the Free plan. For website billing, set a website password in Account settings if you haven’t already.")
+      : tr("You are currently on the free plan. There is more room when you need it."));
   subscription_banner_->setVisible(logged_in_ && !offline_ && free_plan_ &&
                                    !banner_dismissed_);
 }
@@ -372,7 +389,6 @@ void Dashboard::update_business_selection() {
     reset_access_dialogs(false);
   access_business_id_ = id;
   update_access_controls();
-  default_invoice_settings_button->setVisible(selected && !active_business_is_member());
   business_button->setText(offline_ ? tr("Create demo business") : active_business_is_member() ? tr("Create a business") : tr("Configure business"));
   invoice_button->setEnabled(selected);
   client_button->setEnabled(selected);
@@ -385,8 +401,28 @@ void Dashboard::update_business_selection() {
 void Dashboard::update_access_controls() {
   const bool online = logged_in_ && !offline_;
   const auto business = business_select_->currentData().toJsonObject();
-  manage_access_button_->setVisible(online && has_business() && business.value("AccessRole").toString() == "owner");
+  const bool selected = has_business();
+  const bool owner = business.value("AccessRole").toString() == "owner";
+  manage_access_button_->setVisible(online);
+  manage_access_button_->setEnabled(online && selected && owner);
   invitations_button_->setVisible(online);
+  invitations_button_->setEnabled(online);  // Recipients can accept before they have a business.
+  default_invoice_settings_button->setEnabled(selected && !active_business_is_member());
+
+  QString hint;
+  if (online) {
+    if (!selected)
+      hint = tr("Choose a business to manage access.");
+    else if (!owner)
+      hint = tr("Only the business owner can manage access.");
+    if (free_plan_ && (!selected || owner)) {
+      if (!hint.isEmpty()) hint += QStringLiteral(" ");
+      hint += tr("Your Free plan doesn’t include adding people. Invites are available on Basic and Executive.");
+    }
+  }
+  manage_access_hint_->setText(hint);
+  manage_access_hint_->setVisible(!hint.isEmpty());
+  manage_access_button_->setAccessibleDescription(hint);
 }
 
 void Dashboard::reset_access_dialogs(bool include_invitations) {

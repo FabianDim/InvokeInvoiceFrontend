@@ -209,8 +209,9 @@ void BusinessAccessDialog::complete(Action action, const QString& business_id,
         if (manage_) {
             limit_ = data.value("limit").toInt();
             used_ = data.value("used").toInt();
-            UiStyle::message(summary_, tr("%1 of %2 invited seats used across your businesses. Pending invitations count; the owner does not.")
-                .arg(used_).arg(limit_));
+            UiStyle::message(summary_, limit_ == 0
+                ? tr("Your current plan doesn’t include adding people. Invites are available on Basic and Executive. You can still remove existing access.")
+                : tr("%1 of %2 invited seats used across your businesses. Pending invitations count; the owner does not.").arg(used_).arg(limit_));
             fill_rows(data.value("members").toArray(), tr("Active"));
             fill_rows(data.value("invitations").toArray(), tr("Pending"));
             if (table_->rowCount() == 0 && (status_->text().isEmpty() || status_->text() == tr("Loading…")))

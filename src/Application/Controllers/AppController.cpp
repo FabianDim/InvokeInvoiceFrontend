@@ -18,6 +18,7 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(main_, &App::Views::MainWindow::history_page_requested, this, &AppController::page_navigation);
     connect(main_->dashboard_page(), &App::Views::Dashboard::account_plan_requested, api_, &Infrastructure::Http::ApiClient::get_account_plan);
     connect(api_, &Infrastructure::Http::ApiClient::account_plan_received, main_->dashboard_page(), &App::Views::Dashboard::set_account_plan);
+    connect(api_, &Infrastructure::Http::ApiClient::google_account_changed, main_->dashboard_page(), &App::Views::Dashboard::set_google_account);
     connect(api_, &Infrastructure::Http::ApiClient::business_created, main_->dashboard_page(), &App::Views::Dashboard::select_after_loading);
     connect(api_, &Infrastructure::Http::ApiClient::business_list_loading, this, [this]() { main_->dashboard_page()->set_loading(true); });
     connect(api_, &Infrastructure::Http::ApiClient::business_list_failed, main_->dashboard_page(), &App::Views::Dashboard::set_error);
@@ -73,6 +74,15 @@ AppController::AppController(App::Views::MainWindow* main,
         main_->landing_page(), &App::Views::LandingPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(
         main_->login_page(), &App::Views::LoginPage::login_requested, api_, &Infrastructure::Http::ApiClient::do_login);
+    connect(main_->login_page(), &App::Views::LoginPage::google_requested, api_,
+        [this](bool remember) { api_->do_google_auth(false, remember); });
+    connect(main_->signup_page(), &App::Views::SignupPage::google_requested, api_,
+        [this] { api_->do_google_auth(true, false); });
+    connect(api_, &Infrastructure::Http::ApiClient::google_auth_status, this,
+        [this](bool signup, bool pending, const QString& message) {
+            if (signup) main_->signup_page()->set_google_status(pending, message);
+            else main_->login_page()->set_google_status(pending, message);
+        });
     QObject::connect(main_->login_page(), &App::Views::LoginPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(main_->signup_page(), &App::Views::SignupPage::navigate_to, this, &AppController::page_navigation);
     QObject::connect(main_->landing_page(), &App::Views::LandingPage::navigate_to, this, [this](Page page) {
@@ -185,6 +195,17 @@ AppController::AppController(App::Views::MainWindow* main,
     });
     connect(main_->account_settings_page(), &App::Views::ManagementForm::password_change_requested, api_, &Infrastructure::Http::ApiClient::change_password);
     connect(api_, &Infrastructure::Http::ApiClient::password_change_failed, main_->account_settings_page(), &App::Views::ManagementForm::save_failed);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::google_website_password_requested,
+            api_, &Infrastructure::Http::ApiClient::set_website_password_with_google);
+    connect(main_->account_settings_page(), &App::Views::ManagementForm::google_website_password_cancelled,
+            api_, &Infrastructure::Http::ApiClient::cancel_google_auth);
+    connect(api_, &Infrastructure::Http::ApiClient::google_website_password_status,
+            main_->account_settings_page(), &App::Views::ManagementForm::set_google_password_status);
+    connect(api_, &Infrastructure::Http::ApiClient::google_website_password_set, this, [this, clear_session_views] {
+        clear_session_views();
+        page_navigation(Page::Login);
+        main_->login_page()->set_status(tr("Website password saved. Sign in again with Google or your email and new password."));
+    });
     connect(api_, &Infrastructure::Http::ApiClient::password_changed, this, [this, clear_session_views]() {
         clear_session_views();
         page_navigation(Page::Login);
@@ -349,6 +370,9 @@ void AppController::page_navigation(Page page) {
         main_->show_page(main_->dashboard_page());
         return;
     }
+    if (api_->google_auth_pending() && page != (api_->google_auth_is_website_password() ? Page::AccountSettings
+        : api_->google_auth_is_signup() ? Page::Signup : Page::Login))
+        api_->cancel_google_auth();
     switch (page) {
     case Page::Landing:
         main_->show_page(main_->landing_page());
@@ -403,6 +427,7 @@ void AppController::page_navigation(Page page) {
         main_->show_page(main_->stock_settings_page());
         break;
     case Page::AccountSettings:
+        main_->account_settings_page()->set_google_account(api_->is_google_account());
         main_->show_page(main_->account_settings_page());
         break;
     case Page::DefaultInvoiceSettings:

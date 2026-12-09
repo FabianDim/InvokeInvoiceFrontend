@@ -2,6 +2,7 @@
   <qresource prefix="/icons">
     <file alias="invoke-systems.png">resources/icons/invoke-systems.png</file>
     <file alias="invoice_icon.png">resources/icons/invoice_icon.png</file>
+    <file alias="google-sign-in-2x.png">resources/icons/google-sign-in-2x.png</file>
     <file alias="caret-down.xpm">resources/icons/caret-down.xpm</file>
     <file alias="caret-up.xpm">resources/icons/caret-up.xpm</file>
     <file alias="check.xpm">resources/icons/check.xpm</file>
