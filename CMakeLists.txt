@@ -42,6 +42,7 @@ add_library(frontend_core OBJECT
     src/Application/Auth/QSettingsSessionManager.cpp
     src/Application/Invoices/OfflineInvoiceSession.cpp
     src/Infrastructure/Http/ApiClient.cpp
+    src/Infrastructure/Http/GoogleDesktopFlow.cpp
     src/Infrastructure/Http/BusinessAccessRequests.cpp
     src/Infrastructure/Security/LocalAuth/LocalPasswordSaving.cpp
     src/Infrastructure/Security/LocalAuth/KeyChainClass.cpp
@@ -153,7 +154,7 @@ function(register_invoice_test name target label)
 endfunction()
 if(BUILD_TESTING)
     find_package(Qt6 COMPONENTS Test HttpServer REQUIRED)
-    foreach(suite BusinessAccess BusinessSession FrontendSession Logging Update)
+    foreach(suite BusinessAccess BusinessSession FrontendSession GoogleDesktopFlow Logging Update)
         qt_add_executable(${suite}Tests tests/${suite}Tests.cpp)
         target_link_libraries(${suite}Tests PRIVATE frontend_core Qt6::Test Qt6::HttpServer)
         register_invoice_test(${suite} ${suite}Tests local)
@@ -163,7 +164,7 @@ if(BUILD_TESTING)
         target_link_libraries(UpdateInstallProbe PRIVATE frontend_core)
         add_dependencies(UpdateTests UpdateInstallProbe)
     endif()
-    add_custom_target(all-tests DEPENDS BusinessAccessTests BusinessSessionTests FrontendSessionTests LoggingTests UpdateTests InvokeInvoiceSystem)
+    add_custom_target(all-tests DEPENDS BusinessAccessTests BusinessSessionTests FrontendSessionTests GoogleDesktopFlowTests LoggingTests UpdateTests InvokeInvoiceSystem)
     if(WIN32)
         find_program(INVOICE_POWERSHELL NAMES powershell.exe pwsh.exe REQUIRED)
         add_test(NAME WindowsDesktopIcon

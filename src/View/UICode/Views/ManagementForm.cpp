@@ -53,6 +53,7 @@ ManagementForm::ManagementForm(const QString& title,
                              : resource_ == "client"   ? "Contact details, addresses and pricing, together in one place."
                                                        : "Keep your products and pricing in one place.";
     auto* subtitle = UiStyle::label(description, content, "subtitle");
+    if (resource_ == "account") account_subtitle_ = subtitle;
     subtitle->setWordWrap(true);
     if (!editing_) layout->addWidget(subtitle);
     else subtitle->hide();
@@ -225,9 +226,16 @@ ManagementForm::ManagementForm(const QString& title,
     status_label_->setAlignment(Qt::AlignLeft);
     layout->addWidget(status_label_);
     if (resource_ == "account") {
+        account_password_save_ = save;
+        google_password_cancel_ = new QPushButton(tr("Cancel Google confirmation"), content);
+        google_password_cancel_->setObjectName("cancel_google_website_password");
+        UiStyle::button(google_password_cancel_);
+        layout->addWidget(google_password_cancel_, 0, Qt::AlignLeft);
+        google_password_cancel_->hide();
+        connect(google_password_cancel_, &QPushButton::clicked, this, &ManagementForm::google_website_password_cancelled);
         layout->addSpacing(20);
         layout->addWidget(UiStyle::label(tr("Account security"), content, "subtitle"));
-        auto* note = UiStyle::label(tr("Sign out everywhere, including here. You’ll need your password to sign in again on each device."), content, "subtitle");
+        auto* note = UiStyle::label(tr("Sign out everywhere, including here. You’ll need to sign in again on each device."), content, "subtitle");
         note->setWordWrap(true);
         layout->addWidget(note);
         logout_all_ = new QPushButton(tr("Sign out on all devices"), content);
@@ -280,13 +288,19 @@ void ManagementForm::submit_form() {
     if (resource_ == "account") {
         const auto value = [this](const QString& field) { const auto index = field_names_.indexOf(field); return index >= 0 ? inputs_[index]->text() : QString{}; };
         const auto current = value("Current password"), replacement = value("New password");
-        if (current.isEmpty()) { set_status("Enter your current password."); return; }
+        if (!google_account_ && current.isEmpty()) { set_status("Enter your current password."); return; }
         if (replacement != value("Confirm password")) { set_status("New passwords do not match."); return; }
         if (replacement.toUcs4().size() < 12 || replacement.toUtf8().size() > 72 || replacement.contains(QChar(0)) || current == replacement) {
             set_status("Use a different new password of at least 12 characters and at most 72 UTF-8 bytes."); return;
         }
-        set_saving(true); set_status("Changing password...");
-        emit password_change_requested(current, replacement);
+        set_saving(true);
+        if (google_account_) {
+            set_status(tr("Waiting for Google confirmation…"));
+            emit google_website_password_requested(replacement);
+        } else {
+            set_status(tr("Changing password…"));
+            emit password_change_requested(current, replacement);
+        }
         return;
     }
     for (int index = 0; index < inputs_.size(); ++index) {
@@ -422,6 +436,25 @@ void ManagementForm::populate_client_stock(const QJsonDocument& items) {
 
 void ManagementForm::client_stock_error(const QString& message) {
     if (client_preferences_) client_preferences_->set_error(message);
+}
+
+void ManagementForm::set_google_account(bool enabled) {
+    if (resource_ != "account") return;
+    google_account_ = enabled;
+    const auto current = field_names_.indexOf("Current password");
+    if (current >= 0) form_layout_->setRowVisible(inputs_[current], !enabled);
+    account_password_save_->setText(enabled ? tr("Set website password with Google") : tr("Change password"));
+    account_subtitle_->setText(enabled
+        ? tr("Use your Invoke email and a website password for billing. Confirm with Google to set or replace it. This signs out your other devices and this app.")
+        : tr("Use a new password with at least 12 characters. You will need to sign in again on all devices."));
+}
+
+void ManagementForm::set_google_password_status(bool pending, bool can_cancel, const QString& message) {
+    if (resource_ != "account") return;
+    set_saving(pending);
+    google_password_cancel_->setVisible(pending);
+    google_password_cancel_->setEnabled(can_cancel);
+    set_status(message);
 }
 
 void ManagementForm::set_account_details(const QString& first_name, const QString& last_name, const QString& email) {

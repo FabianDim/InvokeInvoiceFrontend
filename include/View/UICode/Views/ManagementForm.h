@@ -29,11 +29,15 @@ class ManagementForm : public QWidget {
   signals:
     void logout_all_sessions_requested();
     void password_change_requested(const QString& current_password, const QString& new_password);
+    void google_website_password_requested(const QString& new_password);
+    void google_website_password_cancelled();
     void navigate_to(Page page);
     void submit_resource(const QString& resource, const QJsonDocument& data);
 
   public slots:
     void set_status(const QString& message);
+    void set_google_account(bool enabled);
+    void set_google_password_status(bool pending, bool can_cancel, const QString& message);
     void set_account_details(const QString& first_name, const QString& last_name, const QString& email);
     void set_offline(bool offline);
     void select_logo(const QString& path);
@@ -62,6 +66,10 @@ class ManagementForm : public QWidget {
     QByteArray logo_data_;
     QComboBox* country_ = nullptr;
     QPushButton* logout_all_ = nullptr;
+    QPushButton* account_password_save_ = nullptr;
+    QPushButton* google_password_cancel_ = nullptr;
+    QLabel* account_subtitle_ = nullptr;
+    bool google_account_ = false;
     QCheckBox* gst_registered_ = nullptr;
     InvoicePreferencesForm* invoice_preferences_ = nullptr;
     ClientPreferencesForm* client_preferences_ = nullptr;
