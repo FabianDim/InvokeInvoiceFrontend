@@ -33,7 +33,7 @@ class ApiClient : public QObject {
   public slots:
     void get_account_plan();
     void get_register(const QString& from, const QString& through, const QString& path);
-    void get_invoices(int offset = 0);
+    void get_invoices(int offset = 0, const QString& sort = {});
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
     void restore_remembered_session();

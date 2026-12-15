@@ -2378,6 +2378,47 @@ class BusinessSessionTests : public QObject {
             "2026-07-01,\"INV-002\",Paid,Unrecorded,Unrecorded,Unrecorded,Unrecorded\r\n"));
     }
 
+    void invoice_history_client_sort_requests_first_page_and_preserves_selection() {
+        App::Views::InvoicesPage page;
+        page.business_selected({{"_id", "business"}});
+        auto* sort = page.findChild<QComboBox*>("invoice_sort");
+        auto* table = page.findChild<QTableWidget*>("invoice_records");
+        auto* next = page.findChild<QPushButton*>("invoice_next_page");
+        auto* payment = page.findChild<QPushButton*>("invoice_payment");
+        QVERIFY(sort && table && next && payment);
+        const QJsonObject zeta{{"_id", "z"}, {"InvoiceNumber", "INV-Z"}, {"ClientName", "Zeta"}, {"Paid", false}};
+        const QJsonObject alpha{{"_id", "a"}, {"InvoiceNumber", "INV-A"}, {"ClientName", "Alpha"}, {"Paid", false}};
+        const auto show = [&](int offset, QJsonArray invoices, const QString& order) {
+            page.populate_invoices(QJsonDocument(QJsonObject{{"BusinessID", "business"}, {"offset", offset},
+                {"has_more", true}, {"invoices", invoices}, {"sort", order}}));
+        };
+        show(50, {zeta, alpha}, {});
+        table->selectRow(0);
+        QSignalSpy requested(&page, &App::Views::InvoicesPage::invoices_requested);
+        sort->setCurrentIndex(1);
+        QCOMPARE(requested.count(), 1);
+        QCOMPARE(requested.first().at(0).toInt(), 0);
+        QCOMPARE(requested.first().at(1).toString(), "client_asc");
+        show(0, {alpha, zeta}, QStringLiteral("client_asc"));
+        QCOMPARE(table->item(0, 1)->text(), "Alpha");
+        QCOMPARE(table->selectionModel()->selectedRows().first().row(), 1);
+        next->click();
+        QCOMPARE(requested.last().at(0).toInt(), 50);
+        QCOMPARE(requested.last().at(1).toString(), "client_asc");
+        show(50, {alpha, zeta}, QStringLiteral("client_asc"));
+        QSignalSpy changes(&page, &App::Views::InvoicesPage::payment_requested);
+        payment->click();
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(changes.first().at(0).toString(), "z");
+        page.payment_updated(QStringLiteral("z"), true);
+        sort->setCurrentIndex(2);
+        QCOMPARE(requested.last().at(0).toInt(), 0);
+        QCOMPARE(requested.last().at(1).toString(), "client_desc");
+        page.set_error(QStringLiteral("Could not load invoices."));
+        QCOMPARE(sort->currentIndex(), 1);
+        QCOMPARE(table->item(0, 1)->text(), "Alpha");
+    }
+
     void invoice_history_payment_overdue_and_wait_controls() {
         App::Views::InvoicesPage page;
         page.business_selected({{"_id", "business"}});

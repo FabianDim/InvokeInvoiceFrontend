@@ -2,6 +2,9 @@
 #include "Infrastructure/Logging/Logging.h"
 #include "Application/Invoices/OfflineInvoiceSession.h"
 #include <QDir>
+#include <QCollator>
+#include <QList>
+#include <algorithm>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <cmath>
@@ -284,12 +287,24 @@ QString OfflineInvoiceSession::complete_invoice(const QJsonArray& stock, const Q
     return path;
 }
 
-QJsonObject OfflineInvoiceSession::invoice_list(const QString& business_id, int offset) const {
-    const auto records = for_business(invoices, business_id);
+QJsonObject OfflineInvoiceSession::invoice_list(const QString& business_id, int offset, const QString& sort) const {
+    QList<QJsonObject> records;
+    for (const auto& value : for_business(invoices, business_id))
+        records.append(Domain::Invoices::summary(value.toObject()));
+    if (sort != "client_asc") std::reverse(records.begin(), records.end());
+    if (!sort.isEmpty()) {
+        QCollator collator{QLocale(QLocale::English)};
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        const bool ascending = sort == "client_asc";
+        std::stable_sort(records.begin(), records.end(), [&](const QJsonObject& left, const QJsonObject& right) {
+            const auto order = collator.compare(left.value("ClientName").toString(), right.value("ClientName").toString());
+            return ascending ? order < 0 : order > 0;
+        });
+    }
     QJsonArray page;
-    for (int i = offset; i < records.size() && i < offset + 50; ++i)
-        page.append(Domain::Invoices::summary(records.at(records.size() - 1 - i).toObject()));
-    return {{"BusinessID", business_id}, {"invoices", page}, {"offset", offset}, {"has_more", offset + 50 < records.size()}};
+    for (int i = offset; i < records.size() && i < offset + 50; ++i) page.append(records.at(i));
+    return {{"BusinessID", business_id}, {"invoices", page}, {"offset", offset},
+            {"has_more", offset + 50 < records.size()}, {"sort", sort}};
 }
 
 QJsonObject OfflineInvoiceSession::saved_invoice(const QString& business_id, const QString& id) const {
