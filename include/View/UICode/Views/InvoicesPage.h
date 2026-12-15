@@ -8,6 +8,7 @@
 class QTableWidget;
 class QPushButton;
 class QLabel;
+class QComboBox;
 
 namespace App::Views {
 class InvoicesPage : public QWidget {
@@ -26,7 +27,7 @@ class InvoicesPage : public QWidget {
   signals:
     void navigate_to(Page page);
     void register_requested(const QString& from, const QString& through, const QString& path);
-    void invoices_requested(int offset);
+    void invoices_requested(int offset, const QString& sort);
     void payment_requested(const QString& id, bool paid);
     void export_requested(const QString& id, const QString& path);
   private:
@@ -37,6 +38,8 @@ class InvoicesPage : public QWidget {
     bool busy_ = false;
     QDeadlineTimer wait_{0};
     QTableWidget* table_;
+    QComboBox* sort_;
+    int displayed_sort_ = 0;
     QLabel* status_;
     QLabel* detail_;
     QLabel* selection_;

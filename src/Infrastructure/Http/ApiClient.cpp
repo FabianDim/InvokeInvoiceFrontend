@@ -400,7 +400,7 @@ void ApiClient::get_register(const QString& from, const QString& through, const 
     });
 }
 
-void ApiClient::get_invoices(int offset) {
+void ApiClient::get_invoices(int offset, const QString& sort) {
     const auto business = current_business_id_;
     if (business.isEmpty()) {
         emit invoice_history_failed("Choose a business first.");
@@ -412,16 +412,18 @@ void ApiClient::get_invoices(int offset) {
     }
     if (offline_) {
         if (!check_demo()) return;
-        emit invoices_received(QJsonDocument(offline_session_.invoice_list(business, offset)));
+        emit invoices_received(QJsonDocument(offline_session_.invoice_list(business, offset, sort)));
         return;
     }
     QUrl url = baseUrl_;
     url.setPath("/invoices/list");
-    url.setQuery(QUrlQuery{{"BusinessID", business}, {"offset", QString::number(offset)}});
+    QUrlQuery query{{"BusinessID", business}, {"offset", QString::number(offset)}};
+    if (!sort.isEmpty()) query.addQueryItem("sort", sort);
+    url.setQuery(query);
     const auto generation = ++invoice_list_generation_;
     const auto session = session_generation_;
     auto* reply = networkManager_->get(make_request(url));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, business, generation, session]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, business, generation, session, sort]() {
         reply->deleteLater();
         if (business != current_business_id_ || generation != invoice_list_generation_ ||
             session != session_generation_)
@@ -436,6 +438,10 @@ void ApiClient::get_invoices(int offset) {
         if (reply->error() != QNetworkReply::NoError || !data.object().value("invoices").isArray() ||
             data.object().value("BusinessID").toString() != business) {
             emit invoice_history_failed(data.object().value("error").toString("Could not load invoices."));
+            return;
+        }
+        if (!sort.isEmpty() && data.object().value("sort").toString() != sort) {
+            emit invoice_history_failed("The server does not support this invoice sort yet.");
             return;
         }
         emit invoices_received(data);

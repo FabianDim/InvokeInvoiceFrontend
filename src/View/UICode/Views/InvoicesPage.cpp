@@ -1,4 +1,6 @@
 #include <QDateEdit>
+#include <QComboBox>
+#include <QHBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -40,6 +42,19 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     detail_->setTextFormat(Qt::PlainText);
     detail_->setWordWrap(true);
     layout->addWidget(detail_);
+    auto* ordering = new QHBoxLayout;
+    auto* sort_label = UiStyle::label("Sort by", content);
+    sort_ = new QComboBox(content);
+    sort_->setObjectName("invoice_sort");
+    sort_label->setBuddy(sort_);
+    sort_->addItem("Newest first", QString{});
+    sort_->addItem("Customer (A to Z)", QStringLiteral("client_asc"));
+    sort_->addItem("Customer (Z to A)", QStringLiteral("client_desc"));
+    ordering->addWidget(sort_label);
+    ordering->addWidget(sort_);
+    ordering->addStretch();
+    layout->addLayout(ordering);
+    connect(sort_, &QComboBox::currentIndexChanged, this, [this](int) { request_page(0); });
     table_ = new QTableWidget(0, 6, content);
     table_->setObjectName("invoice_records");
     table_->setHorizontalHeaderLabels({"Invoice", "Customer", "Issued", "Due date", "Total", "Payment"});
@@ -192,6 +207,9 @@ void InvoicesPage::business_selected(const QJsonObject& business) {
     const auto id = business.value("_id").toString();
     if (id == business_id_ && !id.isEmpty()) return;
     business_id_ = id; records_ = {}; offset_ = 0; more_ = false; busy_ = false;
+    displayed_sort_ = 0;
+    const QSignalBlocker sort_blocker(sort_);
+    sort_->setCurrentIndex(displayed_sort_);
     table_->setRowCount(0); UiStyle::fit_table(table_); UiStyle::message(status_, {}); detail_->clear(); update_actions();
 }
 
@@ -202,13 +220,14 @@ void InvoicesPage::load_invoices() {
 void InvoicesPage::request_page(int offset) {
     if (business_id_.isEmpty() || busy_) return;
     busy_ = true; UiStyle::message(status_, "Loading invoices..."); update_actions();
-    emit invoices_requested(offset);
+    emit invoices_requested(offset, sort_->currentData().toString());
 }
 
 void InvoicesPage::populate_invoices(const QJsonDocument& document) {
     const auto data = document.object();
     if (data.value("BusinessID").toString() != business_id_) return;
     busy_ = false; records_ = data.value("invoices").toArray();
+    displayed_sort_ = sort_->currentIndex();
     offset_ = data.value("offset").toInt(); more_ = data.value("has_more").toBool();
     UiStyle::message(status_, records_.isEmpty() ? "No completed invoices on this page." : QString("Showing invoices %1-%2").arg(offset_ + 1).arg(offset_ + records_.size()));
     render();
@@ -271,12 +290,19 @@ void InvoicesPage::update_actions() {
     export_->setEnabled(!busy_ && !record.isEmpty() && wait_.hasExpired());
     export_->setText(wait_.hasExpired() ? "Save PDF" : QString("Save PDF (%1s)").arg((wait_.remainingTime() + 999) / 1000));
     table_->setEnabled(!busy_);
+    sort_->setEnabled(!busy_ && !business_id_.isEmpty());
     detail_->setText(record.value("LegacyCopy").toBool()
         ? "Older invoice: original dates and contact details were not archived. Its PDF uses current contact details; overdue status is unavailable without a due date."
         : "Saved invoices retain their original details. PDF regeneration does not change stock. A 10-second wait applies between exports.");
 }
 
-void InvoicesPage::set_error(const QString& message) { busy_ = false; UiStyle::message(status_, message); update_actions(); }
+void InvoicesPage::set_error(const QString& message) {
+    busy_ = false;
+    const QSignalBlocker sort_blocker(sort_);
+    sort_->setCurrentIndex(displayed_sort_);
+    UiStyle::message(status_, message);
+    update_actions();
+}
 void InvoicesPage::payment_updated(const QString& id, bool paid) {
     busy_ = false;
     QString number;

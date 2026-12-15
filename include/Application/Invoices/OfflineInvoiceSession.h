@@ -16,7 +16,7 @@ class OfflineInvoiceSession {
     QJsonArray clients;
     QJsonArray stocks;
     QJsonArray invoices;
-    QJsonObject invoice_list(const QString& business_id, int offset = 0) const;
+    QJsonObject invoice_list(const QString& business_id, int offset = 0, const QString& sort = {}) const;
     QJsonObject saved_invoice(const QString& business_id, const QString& id) const;
     void set_invoice_paid(const QString& business_id, const QString& id, bool paid);
 
