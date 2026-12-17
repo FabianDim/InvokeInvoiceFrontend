@@ -28,6 +28,7 @@ class InvoicesPage : public QWidget {
     void navigate_to(Page page);
     void register_requested(const QString& from, const QString& through, const QString& path);
     void invoices_requested(int offset, const QString& sort);
+    void invoice_requested(const QString& id);
     void payment_requested(const QString& id, bool paid);
     void export_requested(const QString& id, const QString& path);
   private:
@@ -48,8 +49,10 @@ class InvoicesPage : public QWidget {
     QPushButton* previous_;
     QPushButton* next_;
     QPushButton* payment_;
+    QPushButton* view_;
     QPushButton* export_;
     QPushButton* reminder_;
+    QPushButton* back_;
     void update_actions();
     void render();
     void request_page(int offset);

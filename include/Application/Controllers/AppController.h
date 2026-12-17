@@ -24,6 +24,9 @@ class AppController : public QObject {
     App::Views::InvoiceDetailsInput* new_invoice_page;
 
   private:
+    void connect_invoice_details();
+    void show_invoice(const QString& id);
+    QString invoice_business_id_;
     App::Views::MainWindow* main_;
     Invoke::Domain::Accounts::IAccountManager& accountManager_;
     Infrastructure::Http::ApiClient* api_;

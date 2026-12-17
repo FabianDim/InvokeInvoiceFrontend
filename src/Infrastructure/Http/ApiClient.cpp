@@ -4,6 +4,7 @@
 #include "Domain/Records/RecordDefinition.h"
 #include "Domain/Business/InvoicePreferences.h"
 #include "Domain/Invoices/InvoiceFilename.h"
+#include "Domain/Invoices/InvoiceRecord.h"
 #include "Infrastructure/Logging/HttpLogging.h"
 #include "Infrastructure/Http/ApiClient.h"
 #include "Domain/Accounts/User.h"
@@ -322,6 +323,8 @@ void ApiClient::clear_session_state(bool revoke_credentials) {
     demo_pdf_busy_ = false;
     demo_pdf_deadline_ = QDeadlineTimer(0);
     ++invoice_list_generation_;
+    ++detail_generation_;
+    ++overdue_generation_;
     invoice_export_busy_ = false;
     invoice_export_deadline_ = QDeadlineTimer(0);
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::http(), "ApiClient.clear_session");
@@ -448,6 +451,127 @@ void ApiClient::get_invoices(int offset, const QString& sort) {
     });
 }
 
+void ApiClient::get_saved_invoice(const QString& id) {
+    const auto business = current_business_id_;
+    const auto generation = ++detail_generation_;
+    if (business.isEmpty() || id.isEmpty()) {
+        emit saved_invoice_failed(id, "Select an invoice for the current business.");
+        return;
+    }
+    if (offline_) {
+        if (!check_demo()) return;
+        try {
+            auto record = offline_session_.saved_invoice(business, id);
+            auto customer = record.value("Client").toObject();
+            // Extra recipients are local address-book data, never part of a demo PDF request.
+            QJsonArray contacts;
+            for (const auto& value : offline_session_.clients) {
+                const auto row = value.toObject();
+                if (row.value("BusinessID").toString() != business || row.value("_id") != customer.value("_id"))
+                    continue;
+                const auto details = row.value("CustomerDetails").toObject();
+                const auto email = row.value("Email").toString().trimmed();
+                auto name = row.value("ContactName").toString().trimmed();
+                if (name.isEmpty())
+                    name = (details.value("FirstName").toString() + " " + details.value("LastName").toString()).trimmed();
+                if (customer.value("Name").toString().trimmed().isEmpty()) customer["Name"] = row.value("Name");
+                if (customer.value("Email").toString().trimmed().isEmpty()) customer["Email"] = email;
+                if (customer.value("ContactName").toString().trimmed().isEmpty()) customer["ContactName"] = name;
+                if (!email.isEmpty() && email.compare(customer.value("Email").toString().trimmed(), Qt::CaseInsensitive) != 0)
+                    contacts.append(QJsonObject{{"FirstName", name.isEmpty() ? row.value("Name").toString() : name},
+                                                {"LastName", ""}, {"Email", email}, {"Primary", true}});
+                for (const auto& entry : details.value("Contacts").toArray()) {
+                    if (!entry.isObject()) continue;
+                    const auto contact = entry.toObject();
+                    contacts.append(QJsonObject{{"FirstName", contact.value("FirstName").toString()},
+                        {"LastName", contact.value("LastName").toString()}, {"Email", contact.value("Email").toString()}});
+                }
+                break;
+            }
+            customer["CustomerDetails"] = QJsonObject{{"Contacts", contacts}};
+            record["Client"] = customer;
+            emit saved_invoice_received(record);
+        } catch (const std::exception& e) {
+            emit saved_invoice_failed(id, QString::fromUtf8(e.what()));
+        }
+        return;
+    }
+    auto url = baseUrl_;
+    url.setPath("/invoices/details");
+    url.setQuery(QUrlQuery{{"BusinessID", business}, {"InvoiceID", id}});
+    auto* reply = networkManager_->get(make_request(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, business, id, generation] {
+        reply->deleteLater();
+        if (generation != detail_generation_ || business != current_business_id_) return;
+        const auto record = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto client = record.value("Client").toObject();
+        if (reply->error() != QNetworkReply::NoError || record.value("BusinessID").toString() != business ||
+            record.value("_id").toString() != id || record.value("Business").toObject().value("_id").toString() != business ||
+            client.value("_id").toString().isEmpty() || (client.contains("BusinessID") && client["BusinessID"] != business) ||
+            (record.contains("ClientID") && record["ClientID"] != client["_id"])) {
+            emit saved_invoice_failed(id, "Could not load this invoice for the selected business. Go back and refresh your invoices.");
+            return;
+        }
+        emit saved_invoice_received(record);
+    });
+}
+
+void ApiClient::get_overdue() {
+    const auto generation = ++overdue_generation_;
+    if (current_business_id_.isEmpty()) return;
+    const auto today = QDate::currentDate();
+    if (offline_) {
+        if (!check_demo()) return;
+        QJsonArray records;
+        for (const auto& value : offline_session_.invoices) {
+            const auto row = value.toObject();
+            const auto due = QDate::fromString(row.value("DateDue").toString(), Qt::ISODate);
+            if (row.value("BusinessID").toString() == current_business_id_ && row.value("Paid") == QJsonValue(false)
+                && due.isValid() && due < today)
+                records.append(Domain::Invoices::summary(row));
+        }
+        emit overdue_received(records);
+        return;
+    }
+    overdue_page(today, {}, generation);
+}
+
+// The inbox has its own pagination and request lifetime, independent of the visible history page.
+void ApiClient::overdue_page(const QDate& before, QJsonArray rows, quint64 generation) {
+    const auto business = current_business_id_;
+    auto url = baseUrl_;
+    url.setPath("/invoices/list");
+    url.setQuery(QUrlQuery{{"BusinessID", business}, {"format", "overdue"},
+                           {"before", before.toString(Qt::ISODate)}, {"offset", QString::number(rows.size())}});
+    auto* reply = networkManager_->get(make_request(url));
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, business, generation, before, rows = std::move(rows)]() mutable {
+        reply->deleteLater();
+        if (generation != overdue_generation_ || business != current_business_id_) return;
+        const auto page = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto batch = page.value("invoices").toArray();
+        const bool more = page.value("has_more").toBool();
+        if (reply->error() != QNetworkReply::NoError || page.value("BusinessID").toString() != business ||
+            page.value("format").toString() != "overdue" || page.value("offset").toInt(-1) != rows.size() ||
+            !page.value("invoices").isArray() || !page.value("has_more").isBool() || (more && batch.isEmpty())) {
+            emit overdue_failed("Could not refresh overdue invoices. Reopen the inbox to retry.");
+            return;
+        }
+        for (const auto& value : batch) {
+            const auto row = value.toObject();
+            const auto due = QDate::fromString(row.value("DateDue").toString(), Qt::ISODate);
+            if (row.value("BusinessID").toString() != business || row.value("_id").toString().isEmpty() ||
+                row.value("Paid") != QJsonValue(false) || !due.isValid() || due >= before) {
+                emit overdue_failed("The overdue invoice list could not be verified.");
+                return;
+            }
+            rows.append(row);
+        }
+        if (more) overdue_page(before, std::move(rows), generation);
+        else emit overdue_received(rows);
+    });
+}
+
 void ApiClient::set_invoice_paid(const QString& id, bool paid) {
     const auto business = current_business_id_;
     if (offline_) {
@@ -456,7 +580,7 @@ void ApiClient::set_invoice_paid(const QString& id, bool paid) {
             offline_session_.set_invoice_paid(business, id, paid);
             emit invoice_payment_updated(id, paid);
         } catch (const std::exception& error) {
-            emit invoice_payment_failed(QString::fromUtf8(error.what()));
+            emit invoice_payment_failed(QString::fromUtf8(error.what()), id);
         }
         return;
     }
@@ -473,7 +597,7 @@ void ApiClient::set_invoice_paid(const QString& id, bool paid) {
             return;
         const auto data = QJsonDocument::fromJson(reply->readAll()).object();
         if (reply->error() != QNetworkReply::NoError || !data.value("ok").toBool()) {
-            emit invoice_payment_failed(data.value("error").toString("Could not update payment status."));
+            emit invoice_payment_failed(data.value("error").toString("Could not update payment status."), id);
             return;
         }
         emit invoice_payment_updated(id, paid);
@@ -482,26 +606,26 @@ void ApiClient::set_invoice_paid(const QString& id, bool paid) {
 
 void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
     if (invoice_export_busy_) {
-        emit invoice_export_failed("An invoice PDF is already being generated.");
+        emit invoice_export_failed("An invoice PDF is already being generated.", id);
         return;
     }
     if (!invoice_export_deadline_.hasExpired()) {
         emit invoice_export_wait(static_cast<int>((invoice_export_deadline_.remainingTime() + 999) / 1000));
-        emit invoice_export_failed("Please wait before generating another invoice PDF.");
+        emit invoice_export_failed("Please wait before generating another invoice PDF.", id);
         return;
     }
     if (path.isEmpty() || !QFileInfo(path).dir().exists()) {
-        emit invoice_export_failed("Choose an existing output folder.");
+        emit invoice_export_failed("Choose an existing output folder.", id);
         return;
     }
-    const auto save = [this, path](const QByteArray& data) {
+    const auto save = [this, path, id](const QByteArray& data) {
         QSaveFile file(path);
         if (!data.startsWith("%PDF-") || !file.open(QIODevice::WriteOnly) || file.write(data) != data.size() ||
             !file.commit()) {
-            emit invoice_export_failed("Could not save the PDF. Check the output folder and try again.");
+            emit invoice_export_failed("Could not save the PDF. Check the output folder and try again.", id);
             return;
         }
-        emit invoice_exported(path);
+        emit invoice_exported(path, id);
     };
     invoice_export_deadline_ = QDeadlineTimer(10000);
     emit invoice_export_wait(10);
@@ -509,9 +633,9 @@ void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
         if (!check_demo()) return;
         try {
             request_demo_pdf(offline_session_.saved_invoice(current_business_id_, id), save,
-                             [this](const QString& error) { emit invoice_export_failed(error); });
+                             [this, id](const QString& error) { emit invoice_export_failed(error, id); });
         } catch (const std::exception& error) {
-            emit invoice_export_failed(QString::fromUtf8(error.what()));
+            emit invoice_export_failed(QString::fromUtf8(error.what()), id);
         }
         return;
     }
@@ -524,7 +648,7 @@ void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
     request.setRawHeader("Accept", "application/pdf");
     invoice_export_busy_ = true;
     auto* reply = networkManager_->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, business, session, save]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, business, session, save, id]() {
         reply->deleteLater();
         invoice_export_busy_ = false;
         if (business != current_business_id_ || session != session_generation_)
@@ -537,11 +661,11 @@ void ApiClient::export_saved_invoice(const QString& id, const QString& path) {
                 emit invoice_export_wait(wait);
             }
             emit invoice_export_failed(
-                QJsonDocument::fromJson(data).object().value("error").toString("Could not regenerate the invoice."));
+                QJsonDocument::fromJson(data).object().value("error").toString("Could not regenerate the invoice."), id);
             return;
         }
         if (!reply->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("application/pdf")) {
-            emit invoice_export_failed("The backend did not return a PDF.");
+            emit invoice_export_failed("The backend did not return a PDF.", id);
             return;
         }
         save(data);
@@ -785,6 +909,9 @@ void Infrastructure::Http::ApiClient::business_selected(const QJsonObject& biz) 
     current_business_ = biz;
     const auto id = biz.value("_id").toString();
     if (id != current_business_id_) {
+        ++detail_generation_;
+        ++overdue_generation_;
+        ++invoice_list_generation_;
         ++invoice_generation_;
         ++business_access_generation_;
         invoice_directory_.clear();

@@ -138,6 +138,22 @@ records with the same business scoping and keeps invoice history.
 See [authentication.md](authentication.md#password-changes) for password changes.
 Deploy the matching backend before distributing the desktop update.
 
+## Saved invoice details and overdue reminders
+
+Use an ordinary signed-in bearer for both reads. The server checks the selected
+business and the invoice owner's access scope. Responses are private and must
+not be cached.
+
+* `GET /invoices/details?BusinessID=…&InvoiceID=…` returns one saved invoice with
+  its `_id`, `BusinessID`, `Business`, `Client`, `Items`, amounts and payment state.
+  Current alternate contacts belong to that exact customer. The app checks both
+  IDs and discards late replies after a new selection or session change.
+* `GET /invoices/list?format=overdue&BusinessID=…&before=YYYY-MM-DD&offset=0`
+  returns the usual invoice summaries, marked with `format: "overdue"`. It only
+  includes unpaid invoices due strictly before the given local calendar date.
+  Advance the offset by the number of returned invoices while `has_more` is true.
+  Dismissing an alert is local to the device and never changes a saved invoice.
+
 ## Remember Me (desktop opt-in)
 
 `POST /auth/login` accepts `remember: true` with `rememberVersion: 1` from
