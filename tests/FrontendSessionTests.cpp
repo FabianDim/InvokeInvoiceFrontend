@@ -547,6 +547,67 @@ class FrontendSessionTests : public QObject {
         for (const auto& payload : server.demo_payloads) QCOMPARE(payload.value("DemoSessionId").toString(), api.demo_session_id());
     }
 
+    void saved_demo_invoice_uses_only_its_customers_contacts_and_keeps_them_out_of_pdfs() {
+        SessionServer server;
+        QVERIFY(server.start());
+        QTemporaryDir output;
+        QVERIFY(output.isValid());
+        ApiClient api(server.url(), nullptr);
+        begin_demo(api, output.path());
+        // The first customer has the same display name. Invoice the second one.
+        const QString prefix = "DEMO-" + api.demo_session_id() + "-";
+        const QString clientId = prefix + "4";
+        const QJsonObject alternate{{"FirstName", "Jan"}, {"LastName", "Lee"}, {"Email", "accounts@example.org"}};
+        auto privateContact = alternate;
+        privateContact["Phone"] = "private-phone";
+        const QJsonObject details{{"Type", "Business"}, {"FirstName", "Alex"}, {"LastName", "Taylor"},
+            {"Remarks", "private-remarks"}, {"Contacts", QJsonArray{privateContact}}};
+        QJsonObject client{{"Name", "Demo Customer"}, {"Email", "original@example.org"}, {"ContactName", "Original"},
+            {"Address", ""}, {"Phone", ""}, {"CustomerDetails", details}};
+        api.save_resource("client", QJsonDocument(client));
+        api.invoice_details(QJsonDocument(QJsonObject{{"ClientID", clientId}, {"file_dir", output.path()}, {"file_name", "second"}}));
+        QSignalSpy pdf(&api, &ApiClient::pdf_generated);
+        api.stock_list(demo_lines(api));
+        QTRY_COMPARE(pdf.size(), 1);
+        QSignalSpy history(&api, &ApiClient::invoices_received);
+        api.get_invoices();
+        QCOMPARE(history.size(), 1);
+        const auto invoices = qvariant_cast<QJsonDocument>(history.first().first()).object().value("invoices").toArray();
+        QCOMPARE(invoices.size(), 1);
+        const auto id = invoices.first().toObject().value("_id").toString();
+
+        client["_id"] = clientId;
+        client["BusinessID"] = prefix + "1";
+        client["Email"] = "current@example.org";
+        client["ContactName"] = "";
+        QSignalSpy updated(&api, &ApiClient::record_updated);
+        api.update_record("client", client, 1);
+        QCOMPARE(updated.size(), 1);
+        QSignalSpy received(&api, &ApiClient::saved_invoice_received);
+        api.get_saved_invoice(id);
+        QCOMPARE(received.size(), 1);
+        const auto saved = received.first().first().toJsonObject().value("Client").toObject();
+        QCOMPARE(saved.value("_id").toString(), clientId);
+        QCOMPARE(saved.value("Email").toString(), QString("original@example.org"));
+        QCOMPARE(saved.value("ContactName").toString(), QString("Original"));
+        const QJsonObject primary{{"FirstName", "Alex Taylor"}, {"LastName", ""}, {"Email", "current@example.org"}, {"Primary", true}};
+        const QJsonObject expected{{"Contacts", QJsonArray{primary, alternate}}};
+        QCOMPARE(saved.value("CustomerDetails").toObject(), expected);
+
+        QSignalSpy exported(&api, &ApiClient::invoice_exported);
+        api.export_saved_invoice(id, output.filePath("saved.pdf"));
+        QTRY_COMPARE(exported.size(), 1);
+        QCOMPARE(server.demo_payloads.size(), 2);
+        for (const auto& payload : server.demo_payloads) {
+            QCOMPARE(payload.value("Client").toObject().value("Email").toString(), QString("original@example.org"));
+            const auto body = QJsonDocument(payload).toJson();
+            QVERIFY(!body.contains("CustomerDetails"));
+            QVERIFY(!body.contains("current@example.org"));
+            QVERIFY(!body.contains("accounts@example.org"));
+            QVERIFY(!body.contains("private-"));
+        }
+    }
+
     void hosted_demo_failure_preserves_file_stock_and_history_data() {
         QTest::addColumn<int>("status");
         QTest::addColumn<QByteArray>("type");

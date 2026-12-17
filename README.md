@@ -7,6 +7,23 @@ The HTTP server, MongoDB services and production PDF engine live in the private
 Choose **Help → Help & guides** to open the [setup instructions and FAQs](https://invokesystems.app/help/)
 in your browser. The **Need a hand?** section includes the support email address.
 
+## Following up on invoices
+
+Select a business and open the envelope in the top right to see unpaid invoices
+past their due date. **Dismiss** hides a reminder for your account and business
+on this device. It leaves the payment status alone. **Undo** is available in
+the lower left for eight seconds.
+
+Open a reminder or double-click a row in **Your invoices**. You can also
+select a row and choose **View invoice**. Check the saved items and payment
+details, mark the invoice paid or save a new copy of the PDF.
+
+Under **Message the customer**, choose a contact. The primary contact is
+selected first. If their address changed, **On invoice** identifies the saved
+address. **Copy message** copies the body. **Open email draft** opens your
+email app with the address, subject and message filled in. Review it and
+attach the saved PDF there before sending.
+
 ## Demo
 
 Choose **Try a demo invoice**. Business, client, stock and invoice records stay in

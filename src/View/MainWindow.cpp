@@ -84,6 +84,8 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     brand_layout->addWidget(brand_logo(brand_bar));
     brand_layout->addStretch();
     brand_layout->addWidget(UiStyle::label("INVOICE WORKSPACE", brand_bar, "brandCaption"));
+    inbox_ = new ReminderInbox(brand_bar);
+    brand_layout->addWidget(inbox_);
     vbox->addWidget(brand_bar);
 
     offline_banner_ = new QWidget(central);
@@ -113,6 +115,8 @@ App::Views::MainWindow::MainWindow(Invoke::Domain::Accounts::IAccountManager& ac
     auto* business = business_settings_page();
     auto* stock = stock_settings_page();
     auto* account = account_settings_page();
+    invoice_detail_ = new InvoiceDetailPage(this);
+    add_page(invoice_detail_, Page::InvoiceDetail);
 
     // Start at login so the account flow always establishes the current user first.
     QWidget* start_page = login_page();
@@ -181,6 +185,8 @@ void App::Views::MainWindow::createAccountActions() {
 void App::Views::MainWindow::set_offline(bool offline) {
     Infrastructure::Logging::Operation operation(Infrastructure::Logging::ui(), "MainWindow.set_offline");
     clear_navigation();
+    invoice_detail_->clear();
+    inbox_->set_context({}, {}, offline);
     offline_ = offline;
     offline_banner_->setVisible(offline);
     setWindowTitle(offline ? "Invoke Business Management System (Demo)" : "Invoke Business Management System");
@@ -342,7 +348,8 @@ void App::Views::MainWindow::record_destination() {
     int section = 0;
     if (tabs) section = tabs->currentIndex();
     else if (route == Page::Signup && signup_page_->verification_visible()) section = 1;
-    const Destination destination{widget, route, section};
+    const Destination destination{widget, route, section,
+        route == Page::InvoiceDetail ? invoice_detail_->invoice_id() : QString{}};
     if (cursor_ >= 0 && history_[cursor_] == destination) return;
     history_.resize(cursor_ + 1);
     history_.append(destination);
@@ -376,6 +383,7 @@ void App::Views::MainWindow::update_arrows() {
         }
     }
     back_->setEnabled(can_leave && cursor_ > 0);
+    if (inbox_) inbox_->setEnabled(can_leave);
     forward_->setEnabled(can_leave && cursor_ >= 0 && cursor_ + 1 < history_.size());
 }
 
@@ -393,7 +401,10 @@ void App::Views::MainWindow::move_history(int direction) {
     }
     {
         QScopedValueRollback<bool> replay(restoring_, true);
-        if (pagesStack->currentWidget() != target.widget) emit history_page_requested(target.route);
+        if (target.route == Page::InvoiceDetail)
+            emit history_invoice_requested(target.invoice_id);
+        else if (pagesStack->currentWidget() != target.widget)
+            emit history_page_requested(target.route);
         if (pagesStack->currentWidget() == target.widget && next < history_.size() && history_[next] == target) {
             if (auto* tabs = target.widget->findChild<QTabWidget*>()) tabs->setCurrentIndex(target.section);
             else if (target.route == Page::Signup) signup_page_->restore_section(target.section == 1);

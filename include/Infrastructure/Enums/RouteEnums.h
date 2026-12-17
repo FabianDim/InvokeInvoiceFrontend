@@ -14,5 +14,6 @@ enum class Page {
     AccountSettings,
     Items,
     Invoices,
+    InvoiceDetail,
     DefaultInvoiceSettings
 };

@@ -34,6 +34,8 @@ class ApiClient : public QObject {
     void get_account_plan();
     void get_register(const QString& from, const QString& through, const QString& path);
     void get_invoices(int offset = 0, const QString& sort = {});
+    void get_saved_invoice(const QString& id);
+    void get_overdue();
     void set_invoice_paid(const QString& id, bool paid);
     void export_saved_invoice(const QString& id, const QString& path);
     void restore_remembered_session();
@@ -75,11 +77,15 @@ class ApiClient : public QObject {
     void record_update_failed(const QString& message, quint64 request_id);
     void register_received(const QString& path, const QJsonArray& rows);
     void invoices_received(const QJsonDocument& records);
+    void saved_invoice_received(const QJsonObject& record);
+    void saved_invoice_failed(const QString& id, const QString& message);
+    void overdue_received(const QJsonArray& records);
+    void overdue_failed(const QString& message);
     void invoice_history_failed(const QString& message);
     void invoice_payment_updated(const QString& id, bool paid);
-    void invoice_payment_failed(const QString& message);
-    void invoice_exported(const QString& path);
-    void invoice_export_failed(const QString& message);
+    void invoice_payment_failed(const QString& message, const QString& id);
+    void invoice_exported(const QString& path, const QString& id);
+    void invoice_export_failed(const QString& message, const QString& id);
     void invoice_export_wait(int seconds);
     void business_created(const QString& id);
     void business_list_loading();
@@ -145,6 +151,9 @@ class ApiClient : public QObject {
     QDeadlineTimer invoice_export_deadline_{0};
     bool invoice_export_busy_ = false;
     quint64 invoice_list_generation_ = 0;
+    quint64 detail_generation_ = 0;
+    quint64 overdue_generation_ = 0;
+    void overdue_page(const QDate& before, QJsonArray rows, quint64 generation);
     bool offline_ = false;
     Application::Invoices::OfflineInvoiceSession offline_session_;
     bool loginInProgress_ = false;

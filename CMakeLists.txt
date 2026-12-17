@@ -29,6 +29,7 @@ add_library(frontend_core OBJECT
     src/View/UICode/Views/Dashboard.cpp
     src/View/UICode/Views/DefaultInvoiceSettings.cpp
     src/View/UICode/Views/InvoicesPage.cpp
+    src/View/UICode/Views/InvoiceDetailPage.cpp
     src/View/UICode/Views/ItemsPage.cpp
     src/View/UICode/Views/LandingPage.cpp
     src/View/UICode/Views/LoginPage.cpp
@@ -37,6 +38,7 @@ add_library(frontend_core OBJECT
     src/View/UICode/Views/NewInvoiceStock.cpp
     src/View/UICode/Views/SignupPage.cpp
     src/View/UICode/Widgets/AnimatedButton.cpp
+    src/View/UICode/Widgets/ReminderInbox.cpp
     src/Application/Controllers/AppController.cpp
     src/Application/Accounts/FrontendAccountSession.cpp
     src/Application/Auth/QSettingsSessionManager.cpp
@@ -101,6 +103,7 @@ add_library(frontend_core OBJECT
     include/View/UICode/Views/FilenameTemplateEdit.h
     include/View/UICode/Views/InvoicePreferencesForm.h
     include/View/UICode/Views/InvoicesPage.h
+    include/View/UICode/Views/InvoiceDetailPage.h
     include/View/UICode/Views/ItemsPage.h
     include/View/UICode/Views/LandingPage.h
     include/View/UICode/Views/LoginPage.h
@@ -109,6 +112,7 @@ add_library(frontend_core OBJECT
     include/View/UICode/Views/NewInvoiceStock.h
     include/View/UICode/Views/SignupPage.h
     include/View/UICode/Widgets/AnimatedButton.h
+    include/View/UICode/Widgets/ReminderInbox.h
     include/View/UiStyle.h
     include/View/BrandLogo.h
     forms/Invoice_Resources.qrc
@@ -153,7 +157,7 @@ function(register_invoice_test name target label)
 endfunction()
 if(BUILD_TESTING)
     find_package(Qt6 COMPONENTS Test HttpServer REQUIRED)
-    foreach(suite BusinessAccess BusinessSession FrontendSession Logging Update)
+    foreach(suite BusinessAccess BusinessSession FrontendSession InvoiceDetail ReminderInbox Logging Update)
         qt_add_executable(${suite}Tests tests/${suite}Tests.cpp)
         target_link_libraries(${suite}Tests PRIVATE frontend_core Qt6::Test Qt6::HttpServer)
         register_invoice_test(${suite} ${suite}Tests local)
@@ -163,7 +167,8 @@ if(BUILD_TESTING)
         target_link_libraries(UpdateInstallProbe PRIVATE frontend_core)
         add_dependencies(UpdateTests UpdateInstallProbe)
     endif()
-    add_custom_target(all-tests DEPENDS BusinessAccessTests BusinessSessionTests FrontendSessionTests LoggingTests UpdateTests InvokeInvoiceSystem)
+    add_custom_target(all-tests DEPENDS BusinessAccessTests BusinessSessionTests FrontendSessionTests
+        InvoiceDetailTests ReminderInboxTests LoggingTests UpdateTests InvokeInvoiceSystem)
     if(WIN32)
         find_program(INVOICE_POWERSHELL NAMES powershell.exe pwsh.exe REQUIRED)
         add_test(NAME WindowsDesktopIcon
