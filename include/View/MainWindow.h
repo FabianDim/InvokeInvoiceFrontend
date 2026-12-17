@@ -17,6 +17,8 @@
 #include "UICode/Views/SignupPage.h"
 #include "UICode/Views/ItemsPage.h"
 #include "UICode/Views/InvoicesPage.h"
+#include "UICode/Views/InvoiceDetailPage.h"
+#include "UICode/Widgets/ReminderInbox.h"
 #include "UICode/Views/DefaultInvoiceSettings.h"
 
 namespace Invoke {
@@ -61,10 +63,14 @@ class MainWindow : public QMainWindow {
     ManagementForm* account_settings_page();
     ItemsPage* items_page();
     InvoicesPage* invoices_page();
+    InvoiceDetailPage* invoice_detail_page() const { return invoice_detail_; }
+    ReminderInbox* reminder_inbox() const { return inbox_; }
+    void go_back() { move_history(-1); }
     DefaultInvoiceSettings* default_invoice_settings_page();
 
   signals:
     void history_page_requested(Page page);
+    void history_invoice_requested(const QString& id);
     void logged_out();
     void offline_exit_requested();
 
@@ -73,6 +79,7 @@ class MainWindow : public QMainWindow {
         QWidget* widget;
         Page route;
         int section;
+        QString invoice_id;
         bool operator==(const Destination&) const = default;
     };
     QList<Destination> history_;
@@ -106,6 +113,8 @@ class MainWindow : public QMainWindow {
     ManagementForm* account_settings_page_ = nullptr;
     ItemsPage* items_page_ = nullptr;
     InvoicesPage* invoices_page_ = nullptr;
+    InvoiceDetailPage* invoice_detail_ = nullptr;
+    ReminderInbox* inbox_ = nullptr;
     DefaultInvoiceSettings* default_invoice_settings_page_ = nullptr;
     QVBoxLayout* mainLayout();
 

@@ -3,6 +3,7 @@
 #include "View/UICode/Views/LoginPage.h"
 #include "View/UICode/Views/LandingPage.h"
 #include "Infrastructure/Enums/RouteEnums.h"
+#include "Domain/Accounts/User.h"
 #include <QMessageBox>
 #include <QStatusBar>
 
@@ -163,11 +164,9 @@ AppController::AppController(App::Views::MainWindow* main,
     connect(main_->invoices_page(), &App::Views::InvoicesPage::export_requested, api_, &Infrastructure::Http::ApiClient::export_saved_invoice);
     connect(api_, &Infrastructure::Http::ApiClient::invoices_received, main_->invoices_page(), &App::Views::InvoicesPage::populate_invoices);
     connect(api_, &Infrastructure::Http::ApiClient::invoice_history_failed, main_->invoices_page(), &App::Views::InvoicesPage::set_error);
-    connect(api_, &Infrastructure::Http::ApiClient::invoice_payment_failed, main_->invoices_page(), &App::Views::InvoicesPage::set_error);
-    connect(api_, &Infrastructure::Http::ApiClient::invoice_export_failed, main_->invoices_page(), &App::Views::InvoicesPage::set_error);
     connect(api_, &Infrastructure::Http::ApiClient::invoice_payment_updated, main_->invoices_page(), &App::Views::InvoicesPage::payment_updated);
-    connect(api_, &Infrastructure::Http::ApiClient::invoice_exported, main_->invoices_page(), &App::Views::InvoicesPage::export_finished);
     connect(api_, &Infrastructure::Http::ApiClient::invoice_export_wait, main_->invoices_page(), &App::Views::InvoicesPage::export_wait);
+    connect_invoice_details();
     QObject::connect(main_->dashboard_page(), &App::Views::Dashboard::business_chosen,
                      main_->items_page(), &App::Views::ItemsPage::business_selected);
     QObject::connect(main_->items_page(), &App::Views::ItemsPage::navigate_to,
@@ -287,6 +286,60 @@ AppController::AppController(App::Views::MainWindow* main,
                      main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::stock_saved);
     QObject::connect(api_, &Infrastructure::Http::ApiClient::invoice_stock_save_failed,
                      main_->new_invoice_stock_page(), &App::Views::NewInvoiceStock::stock_save_failed);
+}
+
+void AppController::connect_invoice_details() {
+    using namespace App::Views;
+    using Infrastructure::Http::ApiClient;
+    auto* detail = main_->invoice_detail_page();
+    auto* inbox = main_->reminder_inbox();
+    connect(main_->dashboard_page(), &Dashboard::business_chosen, this, [this, detail, inbox](const QJsonObject& business) {
+        const auto id = business.value("_id").toString();
+        if (invoice_business_id_ != id || id.isEmpty()) detail->clear();
+        invoice_business_id_ = id;
+        const auto user = accountManager_.is_logged_in() ? accountManager_.getAccount() : nullptr;
+        const auto userId = user ? QString::fromStdString(user->getMongoUserID()) : QString{};
+        inbox->set_context(userId, id, api_->is_offline());
+        if (!id.isEmpty() && (!userId.isEmpty() || api_->is_offline())) api_->get_overdue();
+    });
+    connect(inbox, &ReminderInbox::refresh_requested, api_, &ApiClient::get_overdue);
+    connect(api_, &ApiClient::overdue_received, inbox, &ReminderInbox::populate);
+    connect(api_, &ApiClient::overdue_failed, inbox, &ReminderInbox::set_error);
+    connect(api_, &ApiClient::pdf_generated, api_, &ApiClient::get_overdue);
+    connect(api_, &ApiClient::invoice_payment_updated, inbox, &ReminderInbox::payment_updated);
+    connect(api_, &ApiClient::invoice_payment_updated, api_, &ApiClient::get_overdue);
+    connect(inbox, &ReminderInbox::invoice_requested, this, &AppController::show_invoice);
+    connect(main_->invoices_page(), &InvoicesPage::invoice_requested, this, &AppController::show_invoice);
+    connect(main_, &MainWindow::history_invoice_requested, this, &AppController::show_invoice);
+    connect(detail, &InvoiceDetailPage::back_requested, main_, &MainWindow::go_back);
+    connect(api_, &ApiClient::saved_invoice_received, detail, &InvoiceDetailPage::populate);
+    connect(api_, &ApiClient::saved_invoice_failed, detail, [detail](const QString& id, const QString& message) {
+        if (detail->invoice_id() == id) detail->set_error(message);
+    });
+    connect(detail, &InvoiceDetailPage::payment_requested, api_, &ApiClient::set_invoice_paid);
+    connect(detail, &InvoiceDetailPage::export_requested, api_, &ApiClient::export_saved_invoice);
+    connect(api_, &ApiClient::invoice_payment_updated, detail, &InvoiceDetailPage::payment_updated);
+    connect(api_, &ApiClient::invoice_export_wait, detail, &InvoiceDetailPage::export_wait);
+    auto* history = main_->invoices_page();
+    const auto report_failure = [detail, history](const QString& message, const QString& id) {
+        if (!detail->isHidden() && id == detail->invoice_id()) detail->set_error(message);
+        else history->set_error(message);
+    };
+    connect(api_, &ApiClient::invoice_payment_failed, this, report_failure);
+    connect(api_, &ApiClient::invoice_export_failed, this, report_failure);
+    connect(api_, &ApiClient::invoice_exported, this, [history, detail](const QString& path, const QString& id) {
+        if (!detail->isHidden() && id == detail->invoice_id()) detail->export_finished(path);
+        else history->export_finished(path);
+    });
+}
+
+void AppController::show_invoice(const QString& id) {
+    if (id.isEmpty() || invoice_business_id_.isEmpty() || !main_->dashboard_page()->has_business() ||
+        (!api_->is_offline() && !accountManager_.is_logged_in())) return;
+    auto* detail = main_->invoice_detail_page();
+    detail->begin(invoice_business_id_, id);
+    main_->show_page(detail);
+    api_->get_saved_invoice(id);
 }
 
 void AppController::start_offline() {

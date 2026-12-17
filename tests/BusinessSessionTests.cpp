@@ -168,6 +168,180 @@ class BusinessSessionTests : public QObject {
     Q_OBJECT
     QTemporaryDir settings_directory_;
   private slots:
+    void saved_invoice_replies_must_match_the_current_selection_and_business() {
+        RecordingServer server;
+        QVERIFY(server.start());
+        QStringList requested;
+        server.http.route("/invoices/details", QHttpServerRequest::Method::Get, [&](const QHttpServerRequest& request) {
+            const QUrlQuery query(request.url());
+            const auto id = query.queryItemValue("InvoiceID");
+            const auto business = query.queryItemValue("BusinessID");
+            requested.append(business + "/" + id);
+            return QHttpServerResponse(QJsonObject{
+                {"_id", id == "wrong-invoice" ? "first" : id},
+                {"BusinessID", id == "wrong-business" ? "other" : business},
+                {"Business", QJsonObject{{"_id", id == "wrong-bank" ? "other" : business}}},
+                {"ClientID", id == "wrong-customer" ? "other" : "customer"},
+                {"Client", QJsonObject{{"_id", "customer"}}}});
+        });
+        TestAccountManager account;
+        ApiClient api(server.url(), &account);
+        QSignalSpy received(&api, &ApiClient::saved_invoice_received);
+        QSignalSpy failed(&api, &ApiClient::saved_invoice_failed);
+        const QJsonObject shop{{"_id", "shop"}};
+        api.business_selected(shop);
+        api.get_saved_invoice("first");
+        api.get_saved_invoice("second");
+        QTRY_COMPARE(received.size(), 1);
+        QCOMPARE(received.first().first().toJsonObject().value("_id").toString(), "second");
+        api.get_saved_invoice("old-context");
+        api.business_selected({{"_id", "other"}});
+        api.business_selected(shop);
+        for (auto id : {"wrong-invoice", "wrong-business", "wrong-bank", "wrong-customer"}) {
+            api.get_saved_invoice(id);
+            QTRY_COMPARE(failed.size(), 1);
+            QCOMPARE(failed.takeFirst().first().toString(), QString(id));
+        }
+        QTRY_COMPARE(requested.size(), 7);
+        QVERIFY(requested.contains("shop/first"));
+        QVERIFY(requested.contains("shop/second"));
+        QCOMPARE(received.size(), 1);
+    }
+
+    void history_and_inbox_keep_same_number_invoices_separate() {
+        RecordingServer server;
+        QVERIFY(server.start());
+        const QString business = "65a000000000000000000001";
+        const auto today = QDate::currentDate();
+        const auto make_invoice = [&](bool first) {
+            const QJsonObject issuer{{"_id", business}, {"BusinessName", "Alpha Plumbing"},
+                {"BankBSB", "000-000"}, {"BankAccountNumber", first ? "11112222" : "33334444"}};
+            const QJsonObject client{{"_id", first ? "customer-1" : "customer-2"},
+                {"Name", first ? "Willow Studio" : "Harbour Coffee"}, {"ContactName", first ? "Riley" : "Taylor"},
+                {"Email", first ? "riley@example.invalid" : "taylor@example.invalid"}};
+            const int amount = first ? 120 : 350;
+            const QJsonObject item{{"Name", first ? "Tap repair" : "Drain inspection"}, {"Quantity", 1}, {"Price", amount}};
+            return QJsonObject{{"_id", first ? "first" : "second"}, {"BusinessID", business}, {"InvoiceNumber", "INV-000012"},
+                {"Business", issuer}, {"Client", client}, {"Items", QJsonArray{item}}, {"Paid", false},
+                {"DateCreated", today.addDays(-20).toString(Qt::ISODate)},
+                {"DateDue", today.addDays(first ? -6 : -3).toString(Qt::ISODate)},
+                {"Currency", "AUD"}, {"Total", amount}, {"Subtotal", amount}, {"GST", 0}};
+        };
+        auto first = make_invoice(true);
+        const auto second = make_invoice(false);
+        QStringList looked_up;
+        QJsonObject payment;
+        QUrl export_url;
+        server.http.route("/invoices/list", QHttpServerRequest::Method::Get, [&](const QHttpServerRequest& request) {
+            const QUrlQuery query(request.url());
+            const auto offset = query.queryItemValue("offset").toInt();
+            const bool overdue = query.queryItemValue("format") == "overdue" &&
+                query.queryItemValue("before") == today.toString(Qt::ISODate);
+            QJsonArray rows;
+            if (!overdue || (offset == 0 && !first.value("Paid").toBool())) rows.append(Domain::Invoices::summary(first));
+            const bool more = overdue && !rows.isEmpty();
+            if (!more) rows.append(Domain::Invoices::summary(second));
+            return QHttpServerResponse(QJsonObject{{"BusinessID", query.queryItemValue("BusinessID")}, {"offset", offset},
+                {"format", overdue ? "overdue" : ""}, {"has_more", more}, {"invoices", rows}});
+        });
+        server.http.route("/invoices/details", QHttpServerRequest::Method::Get, [&](const QHttpServerRequest& request) {
+            const QUrlQuery query(request.url());
+            looked_up << query.queryItemValue("BusinessID") + "/" + query.queryItemValue("InvoiceID");
+            return QHttpServerResponse(query.queryItemValue("InvoiceID") == "first" ? first : second);
+        });
+        server.http.route("/invoices/payment", QHttpServerRequest::Method::Post, [&](const QHttpServerRequest& request) {
+            payment = QJsonDocument::fromJson(request.body()).object();
+            first["Paid"] = payment.value("Paid");
+            return QHttpServerResponse(QJsonObject{{"ok", true}});
+        });
+        server.http.route("/invoices/pdf", QHttpServerRequest::Method::Get, [&](const QHttpServerRequest& request) {
+            export_url = request.url();
+            return QHttpServerResponse(server.pdf_type, server.pdf_body);
+        });
+        TestAccountManager account;
+        account.logged_in = true;
+        account.user = std::make_shared<User>("tester@example.invalid", "");
+        account.user->setMongoUserID("inbox-test");
+        ApiClient api(server.url(), &account);
+        App::Views::MainWindow window(account);
+        Application::Controllers::AppController controller(&window, account, &api);
+        window.resize(1100, 820);
+        window.show();
+        controller.page_navigation(Page::Dashboard);
+        window.dashboard_page()->populate_business_list(business_list());
+        auto* businesses = window.dashboard_page()->findChild<QComboBox*>("business_selector");
+        QVERIFY(businesses);
+        businesses->setCurrentIndex(1);
+        auto* inbox = window.reminder_inbox();
+        QTRY_COMPARE(inbox->count(), 2);
+        controller.page_navigation(Page::Invoices);
+        auto* table = window.invoices_page()->findChild<QTableWidget*>("invoice_records");
+        auto* view = window.invoices_page()->findChild<QPushButton*>("invoice_view");
+        auto* page = window.invoice_detail_page();
+        auto* message = page->findChild<QPlainTextEdit*>("invoice_detail_message");
+        auto* recipient = page->findChild<QComboBox*>("invoice_detail_recipient");
+        auto* lines = page->findChild<QTableWidget*>("invoice_detail_items");
+        auto* back = page->findChild<QPushButton*>("invoice_detail_back");
+        auto* forward = window.findChild<QToolButton*>("navigation_forward");
+        QVERIFY(table && view && page && message && recipient && lines && back && forward);
+        QTRY_COMPARE(table->rowCount(), 2);
+        table->selectRow(1);
+        view->click();
+        QTRY_VERIFY(message->toPlainText().contains("33334444"));
+        QCOMPARE(page->invoice_id(), "second");
+        QVERIFY(recipient->currentText().contains("taylor@example.invalid"));
+        QCOMPARE(lines->item(0, 0)->text(), "Drain inspection");
+        QVERIFY(!message->toPlainText().contains("Riley"));
+        QSignalSpy refreshed(&api, &ApiClient::overdue_received);
+        inbox->click();
+        QTRY_COMPARE(refreshed.size(), 1);
+        auto* list = window.findChild<QScrollArea*>("reminder_list");
+        QVERIFY(list && list->widget());
+        auto* open = list->widget()->findChild<QToolButton*>("reminder_open");
+        QVERIFY(open && open->isVisible());
+        open->click();
+        QCOMPARE(page->invoice_id(), "first");
+        QVERIFY(message->toPlainText().isEmpty());
+        QTRY_VERIFY(message->toPlainText().contains("11112222"));
+        QVERIFY(!message->toPlainText().contains("33334444"));
+        QVERIFY(recipient->currentText().contains("riley@example.invalid"));
+        QCOMPARE(lines->item(0, 0)->text(), "Tap repair");
+        back->click();
+        QTRY_VERIFY(message->toPlainText().contains("Taylor"));
+        forward->click();
+        QTRY_VERIFY(message->toPlainText().contains("Riley"));
+        QCOMPARE(looked_up, QStringList({business + "/second", business + "/first", business + "/second", business + "/first"}));
+        page->findChild<QPushButton*>("invoice_detail_payment")->click();
+        QVERIFY(!inbox->isEnabled() && !back->isEnabled());
+        QTRY_COMPARE(inbox->count(), 1);
+        QCOMPARE(payment, QJsonObject({{"BusinessID", business}, {"InvoiceID", "first"}, {"Paid", true}}));
+        QVERIFY(!message->toPlainText().contains("11112222"));
+        back->click();
+        QTRY_VERIFY(message->toPlainText().contains("Taylor"));
+        QTemporaryDir folder;
+        const auto path = folder.filePath("second.pdf");
+        page->export_requested(page->invoice_id(), path);
+        QTRY_VERIFY(QFileInfo::exists(path));
+        QCOMPARE(QUrlQuery(export_url).queryItemValue("InvoiceID"), "second");
+        QCOMPARE(QUrlQuery(export_url).queryItemValue("BusinessID"), business);
+        back->click();
+        QTRY_VERIFY(table->isVisible() && table->isEnabled());
+        table->selectRow(0);
+        window.invoices_page()->findChild<QPushButton*>("invoice_payment")->click();
+        QVERIFY(!inbox->isEnabled() && !view->isEnabled());
+        QTRY_VERIFY(inbox->isEnabled() && view->isEnabled());
+        table->cellActivated(0, 0);
+        QTRY_VERIFY(message->toPlainText().contains("Riley"));
+        businesses->setCurrentIndex(2);
+        QVERIFY(message->toPlainText().isEmpty());
+        QCOMPARE(recipient->count(), 0);
+        QCOMPARE(lines->rowCount(), 0);
+        QVERIFY(!forward->isEnabled());
+        window.logged_out();
+        QVERIFY(inbox->isHidden());
+        QVERIFY(page->invoice_id().isEmpty());
+    }
+
     void help_opens_the_guides_page() {
         TestAccountManager account;
         App::Views::MainWindow window(account);

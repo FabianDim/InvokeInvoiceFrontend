@@ -28,6 +28,14 @@ QString recorded_currency(const QJsonObject& record) {
     const auto code = record.value("Currency").toString();
     return code == "AUD" || code == "USD" ? code : QStringLiteral("Unrecorded");
 }
+
+QString payment_status(const QJsonObject& record) {
+    const auto paid = record.value("Paid");
+    if (!paid.isBool()) return "Not recorded";
+    if (paid.toBool()) return "Paid";
+    const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
+    return due.isValid() && due < QDate::currentDate() ? "Unpaid - OVERDUE" : "Unpaid";
+}
 }
 
 
@@ -123,10 +131,23 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     selection_->setStyleSheet("background-color: #e9efdf; color: #20362e; border: 1px solid #9caf91; border-radius: 7px; padding: 12px; font-weight: 600;");
     layout->addWidget(selection_);
     auto* actions = new UiStyle::ActionRow(content);
+    view_ = new QPushButton("View invoice", content);
+    view_->setObjectName("invoice_view");
+    UiStyle::button(view_, "primary");
+    actions->addWidget(view_);
+    connect(view_, &QPushButton::clicked, this, [this] {
+        const auto id = selected().value("_id").toString();
+        if (!busy_ && !id.isEmpty()) emit invoice_requested(id);
+    });
+    connect(table_, &QTableWidget::cellActivated, this, [this](int row, int) {
+        if (busy_ || row < 0 || row >= records_.size()) return;
+        table_->selectRow(row);
+        view_->click();
+    });
     payment_ = new QPushButton("Mark as paid", content);
     export_ = new QPushButton("Save PDF", content);
     payment_->setObjectName("invoice_payment"); export_->setObjectName("invoice_export");
-    UiStyle::button(payment_); UiStyle::button(export_, "primary");
+    UiStyle::button(payment_); UiStyle::button(export_);
     actions->addWidget(payment_); actions->addWidget(export_);
     reminder_ = new QPushButton("Copy payment reminder", content);
     reminder_->setObjectName("invoice_reminder");
@@ -155,9 +176,10 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
     status_->setObjectName("invoice_records_status");
     status_->setTextFormat(Qt::PlainText); status_->setWordWrap(true);
     layout->addWidget(status_);
-    auto* back = new QPushButton("Back to dashboard", content);
-    UiStyle::button(back); layout->addWidget(back);
-    connect(back, &QPushButton::clicked, this, [this]() { emit navigate_to(Page::Dashboard); });
+    back_ = new QPushButton("Back to dashboard", content);
+    back_->setProperty("navigationLeaveGuard", true);
+    UiStyle::button(back_); layout->addWidget(back_);
+    connect(back_, &QPushButton::clicked, this, [this]() { emit navigate_to(Page::Dashboard); });
     connect(refresh_, &QPushButton::clicked, this, [this]() { request_page(0); });
     connect(previous_, &QPushButton::clicked, this, [this]() { request_page(qMax(0, offset_ - 50)); });
     connect(next_, &QPushButton::clicked, this, [this]() { request_page(offset_ + 50); });
@@ -174,7 +196,7 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
         auto name = record.value("InvoiceNumber").toString();
         name.replace(QRegularExpression("[^A-Za-z0-9._-]"), "_");
         const auto path = QFileDialog::getSaveFileName(this, "Save invoice PDF", name + ".pdf", "PDF files (*.pdf)");
-        if (path.isEmpty()) return;
+        if (path.isEmpty() || busy_ || record != selected()) return;
         busy_ = true; UiStyle::message(status_, "Regenerating PDF..."); update_actions();
         emit export_requested(record.value("_id").toString(), path.endsWith(".pdf", Qt::CaseInsensitive) ? path : path + ".pdf");
     });
@@ -184,11 +206,10 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
         // Recompute overdue at midnight without needing a network refresh.
         for (int i = 0; i < records_.size(); ++i) {
             const auto record = records_[i].toObject();
-            const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
-            const bool overdue = !record.value("Paid").toBool() && due.isValid() && due < QDate::currentDate();
+            const auto payment = payment_status(record);
             if (auto* cell = table_->item(i, 5)) {
-                cell->setText(record.value("Paid").toBool() ? "Paid" : overdue ? "Unpaid - OVERDUE" : "Unpaid");
-                cell->setForeground(overdue ? QColor("#a33524") : palette().text().color());
+                cell->setText(payment);
+                cell->setForeground(payment == "Unpaid - OVERDUE" ? QColor("#a33524") : palette().text().color());
             }
         }
         update_actions();
@@ -200,7 +221,13 @@ InvoicesPage::InvoicesPage(QWidget* parent) : QWidget(parent) {
 QJsonObject InvoicesPage::selected() const {
     const auto rows = table_->selectionModel()->selectedRows();
     const auto row = rows.isEmpty() ? -1 : rows.first().row();
-    return row >= 0 && row < records_.size() ? records_.at(row).toObject() : QJsonObject{};
+    if (row < 0 || row >= records_.size()) return {};
+    const auto record = records_.at(row).toObject();
+    const auto* cell = table_->item(row, 0);
+    const auto id = record.value("_id").toString();
+    if (id.isEmpty() || !cell || cell->data(Qt::UserRole).toString() != id ||
+        (record.contains("BusinessID") && record.value("BusinessID") != business_id_)) return {};
+    return record;
 }
 
 void InvoicesPage::business_selected(const QJsonObject& business) {
@@ -245,8 +272,7 @@ void InvoicesPage::render() {
         const auto record = records_[row].toObject();
         const auto date = [&](const char* key) { const auto parsed = QDate::fromString(record.value(key).toString(), Qt::ISODate);
             return parsed.isValid() ? parsed.toString("dd/MM/yyyy") : QString("Not recorded"); };
-        const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
-        const bool overdue = !record.value("Paid").toBool() && due.isValid() && due < QDate::currentDate();
+        const auto payment = payment_status(record);
         const auto client_name = record.value("ClientName").toString();
         const auto currency = recorded_currency(record);
         auto total = QStringLiteral("Not recorded");
@@ -256,11 +282,11 @@ void InvoicesPage::render() {
         }
         const QStringList cells{record.value("InvoiceNumber").toString(), client_name.isEmpty() ? "Not recorded" : client_name,
             date("DateCreated"), date("DateDue"), total,
-            record.value("Paid").toBool() ? "Paid" : overdue ? "Unpaid - OVERDUE" : "Unpaid"};
+            payment};
         for (int col = 0; col < cells.size(); ++col) {
             auto* item = new QTableWidgetItem(cells[col]);
             if (col == 0) item->setData(Qt::UserRole, record.value("_id").toString());
-            if (col == 5 && overdue) item->setForeground(QColor("#a33524"));
+            if (col == 5 && payment == "Unpaid - OVERDUE") item->setForeground(QColor("#a33524"));
             table_->setItem(row, col, item);
         }
         if (record.value("_id").toString() == old_id) selected_row = row;
@@ -272,14 +298,14 @@ void InvoicesPage::render() {
 void InvoicesPage::update_actions() {
     const auto record = selected();
     if (record.isEmpty()) {
-        selection_->setText("Select an invoice above to update its payment status or save its PDF.");
+        selection_->setText("Select an invoice and choose View invoice, or double-click a row to see the details.");
     } else {
-        const auto due = QDate::fromString(record.value("DateDue").toString(), Qt::ISODate);
-        const bool overdue = !record.value("Paid").toBool() && due.isValid() && due < QDate::currentDate();
-        const auto payment = record.value("Paid").toBool() ? "Paid" : overdue ? "Unpaid - OVERDUE" : "Unpaid";
+        const auto payment = payment_status(record);
         selection_->setText(QString("Selected invoice: %1\n%2 | %3")
             .arg(record.value("InvoiceNumber").toString(), record.value("ClientName").toString("Customer not recorded"), payment));
     }
+    view_->setEnabled(!busy_ && !record.value("_id").toString().isEmpty());
+    back_->setEnabled(!busy_);
     reminder_->setEnabled(!busy_ && record.value("Paid") == QJsonValue(false) &&
                           !record.value("InvoiceNumber").toString().trimmed().isEmpty());
     register_->setEnabled(!busy_ && !business_id_.isEmpty());
@@ -304,15 +330,17 @@ void InvoicesPage::set_error(const QString& message) {
     update_actions();
 }
 void InvoicesPage::payment_updated(const QString& id, bool paid) {
-    busy_ = false;
-    QString number;
     for (int i = 0; i < records_.size(); ++i) {
         auto record = records_[i].toObject();
         if (record.value("_id").toString() == id) {
-            number = record.value("InvoiceNumber").toString(); record["Paid"] = paid; records_[i] = record;
+            busy_ = false;
+            record["Paid"] = paid;
+            records_[i] = record;
+            UiStyle::message(status_, QString("Invoice %1 marked as %2.").arg(record.value("InvoiceNumber").toString(), paid ? "paid" : "unpaid"));
+            render();
+            return;
         }
     }
-    UiStyle::message(status_, QString("Invoice %1 marked as %2.").arg(number, paid ? "paid" : "unpaid")); render();
 }
 void InvoicesPage::export_finished(const QString& path) { busy_ = false; UiStyle::message(status_, "PDF saved to " + path); update_actions(); }
 void InvoicesPage::export_wait(int seconds) { wait_ = QDeadlineTimer(seconds * 1000); update_actions(); }
