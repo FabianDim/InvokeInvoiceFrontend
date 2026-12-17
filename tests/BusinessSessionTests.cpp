@@ -12,6 +12,7 @@
 #include <QFontDatabase>
 #include <QMenuBar>
 #include <QMenu>
+#include <QDesktopServices>
 #include "View/MainWindow.h"
 #include "View/UiStyle.h"
 #include "View/UICode/Views/Dashboard.h"
@@ -35,6 +36,13 @@ using App::Views::Dashboard;
 using Infrastructure::Http::ApiClient;
 
 namespace {
+class UrlRecorder : public QObject {
+    Q_OBJECT
+  public:
+    QList<QUrl> urls;
+    Q_INVOKABLE void record(const QUrl& url) { urls.append(url); }
+};
+
 class TestAccountManager : public Invoke::Domain::Accounts::IAccountManager {
   public:
     bool logged_in = false;
@@ -160,6 +168,26 @@ class BusinessSessionTests : public QObject {
     Q_OBJECT
     QTemporaryDir settings_directory_;
   private slots:
+    void help_opens_the_guides_page() {
+        TestAccountManager account;
+        App::Views::MainWindow window(account);
+        auto* guides = window.menuBar()->findChild<QAction*>("help_guides_action");
+        QVERIFY(guides);
+        auto* menu = qobject_cast<QMenu*>(guides->parent());
+        QVERIFY(menu);
+        QCOMPARE(menu->title(), "&Help");
+        QCOMPARE(menu->actions(), QList<QAction*>{guides});
+        QCOMPARE(guides->text(), "Help && guides");
+
+        UrlRecorder recorder;
+        QDesktopServices::setUrlHandler("https", &recorder, "record");
+        QDesktopServices::setUrlHandler("mailto", &recorder, "record");
+        guides->trigger();
+        QDesktopServices::unsetUrlHandler("mailto");
+        QDesktopServices::unsetUrlHandler("https");
+        QCOMPARE(recorder.urls, QList<QUrl>{QUrl("https://invokesystems.app/help/")});
+    }
+
     void browser_navigation_shares_buttons_and_mouse_history() {
         TestAccountManager account;
         RecordingServer server;

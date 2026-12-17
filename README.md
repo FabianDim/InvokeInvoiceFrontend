@@ -4,6 +4,9 @@ Public C++20 / Qt 6 desktop frontend and API contract for Invoke Business Manage
 The HTTP server, MongoDB services and production PDF engine live in the private
 `FabianDim/InvokeInvoiceBackend` repository. This project builds without its source.
 
+Choose **Help → Help & guides** to open the [setup instructions and FAQs](https://invokesystems.app/help/)
+in your browser. The **Need a hand?** section includes the support email address.
+
 ## Demo
 
 Choose **Try a demo invoice**. Business, client, stock and invoice records stay in
