@@ -20,6 +20,7 @@
 #include <QScrollBar>
 #include <QTimer>
 #include <QDesktopServices>
+#include <QUrl>
 #include "View/UiStyle.h"
 #include "View/BrandLogo.h"
 #include "Infrastructure/Enums/RouteEnums.h"
@@ -162,11 +163,12 @@ void App::Views::MainWindow::createMenus() {
     loginAct->setVisible(!offline_ && !acctMgr.is_logged_in());
     logoutAct->setVisible(!offline_ && acctMgr.is_logged_in());
     auto* help_menu = menuBar()->addMenu(tr("&Help"));
-    auto* email_support = help_menu->addAction(tr("Email help@invokesystems.app"));
-    email_support->setObjectName("email_support_action");
-    email_support->setProperty("destination", QUrl("mailto:help@invokesystems.app"));
-    connect(email_support, &QAction::triggered, this, [] {
-        QDesktopServices::openUrl(QUrl("mailto:help@invokesystems.app"));
+    const QUrl help_url("https://invokesystems.app/help/");
+    auto* guides = help_menu->addAction(tr("Help && guides"));
+    guides->setObjectName("help_guides_action");
+    guides->setProperty("destination", help_url);
+    connect(guides, &QAction::triggered, this, [help_url] {
+        QDesktopServices::openUrl(help_url);
     });
 }
 
